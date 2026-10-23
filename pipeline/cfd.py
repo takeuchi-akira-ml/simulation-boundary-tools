@@ -7,6 +7,7 @@ import re
 import struct
 import zipfile
 from .geometry import triangles, frame, validate, polygon
+from .energy import construction_kind
 
 
 def chunk(code, data):
@@ -72,6 +73,9 @@ def export_bundle(model,result,index,flows,category_csv=''):
     emitted={}
     for i,s in enumerate(model['surfaces']+model['openings']):
         parent=byid.get(s.get('surfaceId'),s)
+        # Air boundaries (stairwell, double height) are open in CFD: no panel is emitted.
+        if construction_kind(model['constructions'][parent['construction']])=='airboundary':
+            continue
         interior=parent['boundary'] in ('Surface','Adiabatic')
         adjacent=s.get('adjacentSurfaceId') or s.get('adjacentOpeningId')
         if adjacent in emitted:

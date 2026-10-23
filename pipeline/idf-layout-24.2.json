@@ -705,5 +705,17 @@
       "maximum_outdoor_temperature": 100.0,
       "maximum_wind_speed": 40.0
     }
+  },
+  "Construction:AirBoundary": {
+    "fields": [
+      "name",
+      "air_exchange_method",
+      "simple_mixing_air_changes_per_hour",
+      "simple_mixing_schedule_name"
+    ],
+    "defaults": {
+      "air_exchange_method": "None",
+      "simple_mixing_air_changes_per_hour": 0.5
+    }
   }
 }

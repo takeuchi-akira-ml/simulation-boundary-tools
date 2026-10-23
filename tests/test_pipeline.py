@@ -55,6 +55,35 @@ class GeometryTests(unittest.TestCase):
         self.assertEqual({s['type'] for s in m['surfaces'] if s['boundary']=='Surface'},{'Roof','Floor'})
         self.assertTrue(all(abs(r['volume']-60)<1e-7 for r in check['rooms']))
 
+    def test_paired_faces_share_reversed_vertices(self):
+        m=single_room()
+        m['rooms'].append(dict(m['rooms'][0],id='room2'))
+        m['surfaces']+=room_box('room2',5)
+        east=next(s for s in m['surfaces'] if s['id']=='room1-east')
+        east['vertices'].insert(1,[5,2,0])
+        m=pair_adjacent(m)
+        byid={s['id']:s for s in m['surfaces']}
+        pairs=[(s,byid[s['adjacentSurfaceId']]) for s in m['surfaces'] if s['boundary']=='Surface']
+        self.assertEqual(len(pairs),2)
+        for a,b in pairs:
+            self.assertEqual(b['vertices'],list(reversed(a['vertices'])))
+        self.assertEqual(len(byid['room1-east']['vertices']),4,'Collinear vertices are removed')
+        self.assertEqual(validate(m)['errors'],[])
+
+    def test_air_boundary_only_between_rooms(self):
+        m=single_room()
+        m['rooms'].append(dict(m['rooms'][0],id='room2'))
+        m['surfaces']+=room_box('room2',5)
+        m=pair_adjacent(m)
+        m['constructions']['open']={'kind':'airboundary','airExchange':'SimpleMixing','mixingACH':2,'cfdMaterial':'x','cfdThickness':.01}
+        for s in m['surfaces']:
+            if s['boundary']=='Surface':s['construction']='open'
+        ep,_,_=build(m)
+        self.assertEqual(ep['Construction:AirBoundary']['open'],{'air_exchange_method':'SimpleMixing','simple_mixing_air_changes_per_hour':2})
+        self.assertEqual(reference_u(m['constructions']['open'])['kind'],'airboundary')
+        next(s for s in m['surfaces'] if s['boundary']=='Outdoors')['construction']='open'
+        with self.assertRaisesRegex(ValueError,'空気境界'):build(m)
+
     def test_idf_objects_use_construction_names_and_room_loads(self):
         plain=single_room()
         ep,_,_=build(plain)

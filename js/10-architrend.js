@@ -149,7 +149,7 @@ function emptyArchitrendResult(){
     projectName:null, workName:null, projectLocation:null,
     ua:null, envArea:null, uRoof:null, uWall:null, uFloor:null, uFound:null, uWin:null, uDoor:null,
     trueNorthDeg:null, trueNorthNote:null,
-    rooms:[], habitableRooms:[], excludedRooms:[], windows:[],
+    rooms:[], habitableRooms:[], excludedRooms:[], windows:[], assemblies:{}, foundation:null,
     notes:[], validation:{}, sources:{}, inputSources:{csv:false,pdf:false}
   };
 }
@@ -257,6 +257,7 @@ function mergeArchitrendSources(csvParsed,pdfParsed){
     ['projectName','workName','projectLocation','ua','envArea','uRoof','uWall','uFloor','uFound','uWin','uDoor'].forEach(key=>{
       if(result[key]!==null) result.sources[key]='PDF p.1';
     });
+    if(Object.keys(result.assemblies||{}).length) result.sources.assemblies='PDF p.'+(result.assemblyPage||2);
     if(result.habitableRooms.length) result.sources.rooms='PDF p.'+
       ((result.validation.rooms&&result.validation.rooms.page)||9);
   }
@@ -542,6 +543,71 @@ function parsePositionedEnvelope(layoutPages){
   };
 }
 
+// 外皮仕様表の部位ブロック（屋根(1)等）から、断熱部の層λ・厚みと基礎の断熱寸法を読む
+function parsePositionedAssemblies(layoutPages){
+  const page=(layoutPages||[]).find(p=>p.lines.some(line=>line.compact.includes('外皮仕様表')));
+  if(!page) return null;
+  const items=page.items.filter(it=>String(it.text||'').trim());
+  const num=text=>{const v=parseFloat(String(text).replace(/,/g,''));return /^-?\d+(\.\d+)?$/.test(String(text).trim())&&Number.isFinite(v)?v:null;};
+  const headers=items.map(it=>{
+    const m=normalizePdfText(it.text).match(/^(屋根|天井|外壁|土台|床|基礎)\((\d+)\)$/);
+    return m?{item:it,part:m[1],index:+m[2],label:m[1]+'('+m[2]+')'}:null;
+  }).filter(Boolean);
+  if(!headers.length) return null;
+  const columnXs=[...new Set(headers.map(h=>Math.round(h.item.x)))].sort((a,b)=>a-b);
+  const rowsOf=list=>{
+    const rows=[];
+    list.forEach(it=>{
+      let row=rows.find(r=>Math.abs(r.y-it.y)<=2.5);
+      if(!row){row={y:it.y,items:[]};rows.push(row);}
+      row.items.push(it);
+    });
+    rows.forEach(r=>r.items.sort((a,b)=>a.x-b.x));
+    return rows.sort((a,b)=>b.y-a.y);
+  };
+  const assemblies={};
+  let foundation=null;
+  headers.forEach(h=>{
+    const x0=h.item.x-5, right=columnXs.find(x=>x>h.item.x+50), x1=right==null?page.width:right-5;
+    const below=headers.filter(o=>o!==h&&Math.abs(o.item.x-h.item.x)<15&&o.item.y<h.item.y).map(o=>o.item.y);
+    const yEnd=below.length?Math.max(...below):-Infinity;
+    const block=items.filter(it=>it!==h.item&&it.x>=x0&&it.x<x1&&it.y<h.item.y+2.5&&it.y>yEnd+2.5);
+    const spec=block.filter(it=>Math.abs(it.y-h.item.y)<=2.5).map(it=>it.text).join(' ').trim();
+    const rows=rowsOf(block.filter(it=>Math.abs(it.y-h.item.y)>2.5));
+    if(h.part==='基礎'){
+      const insulation=[], dims={};
+      rows.forEach(r=>{
+        const code=String(r.items[0].text).trim();
+        const nums=r.items.map(it=>num(it.text)).filter(v=>v!==null);
+        if(/^R\d$/.test(code)){
+          const material=r.items[2]?String(r.items[2].text).trim():'';
+          insulation.push({code,position:String(r.items[1]?.text||'').trim(),material:/^無し$/.test(material)?null:material,
+            conductivity:nums.length>=3?nums[0]:null,thicknessMm:nums.length>=3?nums[1]:null,resistance:nums.length>=3?nums[2]:null});
+        }else if(/^(H1|H2|W1|W2|W3|W)$/.test(code)&&nums.length) dims[code]=nums[nums.length-1];
+      });
+      if(!foundation) foundation={label:h.label,spec,insulation,dims,page:page.number};
+      return;
+    }
+    const col=key=>{const it=block.find(x=>normalizePdfText(x.text)===key);return it?it.x:null;};
+    const xs={lambda:col('λ'),d:col('d'),ins:col('断熱部'),bridge:col('熱橋部')};
+    if(xs.lambda==null||xs.d==null||xs.ins==null) return;
+    const colOf=it=>Object.entries(xs).filter(([,x])=>x!=null).sort((a,b)=>Math.abs(a[1]-it.x)-Math.abs(b[1]-it.x))[0][0];
+    const values=r=>{const v={};r.items.forEach(it=>{const n=num(it.text);if(n!==null)v[colOf(it)]=n;});return v;};
+    const out={label:h.label,part:h.part,spec,layers:[],rsi:null,rse:null,ratio:null,u:null,page:page.number};
+    rows.forEach(r=>{
+      const first=normalizePdfText(r.items[0].text), v=values(r);
+      if(first.startsWith('面積比率')) out.ratio={ins:v.ins??null,bridge:v.bridge??null};
+      else if(first.startsWith('室内側表面熱伝達抵抗')) out.rsi=v.ins??null;
+      else if(first.startsWith('外気側表面熱伝達抵抗')) out.rse=v.ins??null;
+      else if(first.startsWith('平均熱貫流率')){const nums=r.items.map(it=>num(it.text)).filter(x=>x!==null);out.u=nums.length?nums[nums.length-1]:null;}
+      else if(Math.abs(r.items[0].x-h.item.x)<8&&num(r.items[0].text)===null&&v.lambda>0&&v.d>0&&!/^(部位区分|熱貫流|λ|\()/.test(first))
+        out.layers.push({name:String(r.items[0].text).trim(),conductivity:v.lambda,thicknessMm:v.d,resistance:v.ins??null,bridgeResistance:v.bridge??null});
+    });
+    if(out.layers.length) assemblies[h.label]=out;
+  });
+  return {assemblies,foundation,page:page.number};
+}
+
 function parseArchiTrendText(fullText, layoutPages){
   const warnings = [];
   const result = {
@@ -562,6 +628,8 @@ function parseArchiTrendText(fullText, layoutPages){
     habitableRooms: [],
     excludedRooms: [],
     windows: [],
+    assemblies: {},
+    foundation: null,
     notes: [],
     validation: {}
   };
@@ -785,6 +853,12 @@ function parseArchiTrendText(fullText, layoutPages){
   }
 
   // 座標付き表解析を優先する。平文化で崩れやすい窓・居室表を行/列として読み直す
+  const assemblyLayout=parsePositionedAssemblies(layoutPages);
+  if(assemblyLayout){
+    result.assemblies=assemblyLayout.assemblies;
+    result.foundation=assemblyLayout.foundation;
+    result.assemblyPage=assemblyLayout.page;
+  }
   const envelopeLayout=parsePositionedEnvelope(layoutPages);
   if(envelopeLayout){
     ['ua','envArea','uRoof','uWall','uFloor','uFound','uWin','uDoor'].forEach(key=>{

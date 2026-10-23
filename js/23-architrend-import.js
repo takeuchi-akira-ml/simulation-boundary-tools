@@ -32,18 +32,47 @@ window.applyArchitrendToBoundaryModel=function(model,data,context={}){
     model.constructions[key]=c;applied['material:'+key]={value:clone(c),source:origin};
     eligible.forEach(s=>write(s,'construction',key,origin,true));return eligible.length;
   }
-  const firstFloor=Math.min(...model.surfaces.filter(s=>s.type==='Floor').flatMap(s=>s.vertices.map(p=>p[2])));
-  for(const [part,key,label] of [['wall','uWall','外壁'],['roof','uRoof','屋根'],['floor','uFloor','外気側床'],['door','uDoor','ドア']]){
-    const u=data[key];if(!positive(u)){if(part==='wall'||part==='roof')note(label+'のU値は未取得です。現在の仕様を保持します。');continue;}
+  // ARCHITREND lists insulation λ and thickness only; density and specific heat are assumed by material name.
+  const assumedMaterial=name=>[
+    [/フェノール|ネオマ/,'フェノールフォーム',27,1400],
+    [/ポリスチレン|スタイロ|ミラフォーム|カネライト|ターマイト|XPS|EPS/i,'ポリスチレンフォーム',30,1300],
+    [/ウレタン|PIR/i,'硬質ウレタンフォーム',35,1300],
+    [/グラスウール|GW/i,'グラスウール',16,840],
+    [/ロックウール|RW/i,'ロックウール',40,840],
+    [/セルロース/,'セルロースファイバー',55,1300]
+  ].find(([re])=>re.test(name));
+  function layered(part,label,u){
+    const list=Object.values(data.assemblies||{}).filter(a=>a.part===part);
+    if(!list.length)return null;
+    if(list.length>1){note(label+'の仕様が'+list.length+'種類あり、面との対応を決められないため、U値からの熱抵抗換算を使いました。');return null;}
+    const a=list[0];
+    if(a.ratio&&a.ratio.bridge>0){note(a.label+'に熱橋部（面積比率'+a.ratio.bridge+'）があるため、平均U値からの熱抵抗換算を使いました。');return null;}
+    const layers=[];
+    for(const l of a.layers.slice().reverse()){
+      const name=l.name.normalize('NFKC').replace(/[,;]/g,' ').trim(),guess=assumedMaterial(name);
+      if(!guess&&!(l.conductivity<=.06)){note(a.label+'の「'+name+'」の密度・比熱を推定できないため、U値からの熱抵抗換算を使いました。');return null;}
+      const [,kind,density,specificHeat]=guess||[null,'断熱材',30,1300];
+      layers.push({name,thickness:l.thicknessMm/1000,conductivity:l.conductivity,density,specificHeat,architrendAssumed:kind+'の密度・比熱を仮定'});
+    }
+    return {kind:'layers',layers,architrendU:u||a.u,architrendSpec:a.spec,label:label+' '+a.spec.normalize('NFKC')+'（外皮仕様表の断熱層）'};
+  }
+  const firstFloor=Math.min(...model.surfaces.filter(s=>s.type==='Floor'&&!s.zoneRole).flatMap(s=>s.vertices.map(p=>p[2])));
+  let layeredCount=0,nomassCount=0;
+  for(const [part,key,label,assembly] of [['wall','uWall','外壁','外壁'],['roof','uRoof','屋根','屋根'],['floor','uFloor','外気側床','床'],['door','uDoor','ドア',null]]){
+    const u=data[key],spec=assembly&&layered(assembly,label,u);
+    const surfaces=part==='door'?model.openings.filter(s=>s.type==='Door'):model.surfaces.filter(s=>s.boundary==='Outdoors'&&!s.modeConstruction&&(part==='wall'?s.type==='Wall':part==='roof'?['Roof','Ceiling'].includes(s.type):s.type==='Floor'&&Math.min(...s.vertices.map(p=>p[2]))>firstFloor+1.2));
+    if(spec){const n=material(part,surfaces,spec,source('assemblies')+' '+spec.architrendSpec);report.counts.envelope+=n;if(n)layeredCount++;continue;}
+    if(!positive(u)){if(part==='wall'||part==='roof')note(label+'のU値は未取得です。現在の仕様を保持します。');continue;}
     const resistance=1/u-.11-.04;
     if(!(resistance>0)){note(label+'のU値から正の材料熱抵抗を作れないため、反映しませんでした。');continue;}
-    const surfaces=part==='door'?model.openings.filter(s=>s.type==='Door'):model.surfaces.filter(s=>s.boundary==='Outdoors'&&(part==='wall'?s.type==='Wall':part==='roof'?['Roof','Ceiling'].includes(s.type):s.type==='Floor'&&Math.min(...s.vertices.map(p=>p[2]))>firstFloor+1.2));
-    report.counts.envelope+=material(part,surfaces,{kind:'nomass',resistance,architrendU:u,label:label+' U='+u.toFixed(3)+'（読取・熱抵抗換算）'},source(key));
+    const n=material(part,surfaces,{kind:'nomass',resistance,architrendU:u,label:label+' U='+u.toFixed(3)+'（読取・熱抵抗換算）'},source(key));report.counts.envelope+=n;if(n)nomassCount++;
   }
-  if(report.counts.envelope)note('外皮のU値は R=1/U−0.11−0.04 で材料熱抵抗に換算しました。材料層・蓄熱は取得していません。EPの実際の表面熱伝達率は別に計算されます。');
+  if(layeredCount)note('外皮仕様表の断熱材の層（λ・厚み）を多層構成にしました。密度・比熱は材料名からの仮定値です。石膏ボード等の断熱材以外の層は資料にないため含みません。表面熱伝達はEPが計算するため、資料のRsi・Rse（通気層の扱いを含む）とは一致しません。');
+  if(nomassCount)note('層構成を読めなかった部位は、U値を R=1/U−0.11−0.04 で材料熱抵抗に換算しました。材料層・蓄熱は含みません。');
   if(positive(data.uFound))note('基礎の線熱貫流率は床のU値へ置き換えません。最下階の床仕様・接地条件は確認してください。');
   if(positive(data.uFloor))note('外気側床のU値は上階の外気に接する床へ反映します。最下階床や室間床には流用しません。');
   for(const r of model.rooms){
+    if(r.zoneKind==='attic'||r.zoneKind==='crawlspace')continue;
     const mesh=(context.rooms||[]).find(x=>x.key===r.sourceId);
     if(!mesh){report.unmatchedRooms.push(r.id);continue;}
     let room=Number.isInteger(mesh.pdfIndex)?data.rooms?.[mesh.pdfIndex]:null;

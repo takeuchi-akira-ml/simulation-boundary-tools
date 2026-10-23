@@ -217,6 +217,18 @@ def validate(raw, thermal=False):
     return {'model':m, 'errors':errors, 'warnings':warnings, 'rooms':stats, 'valid':not errors}
 
 
+def without_collinear(vertices):
+    vs=[list(p) for p in vertices]
+    changed=True
+    while changed and len(vs)>3:
+        changed=False
+        for i in range(len(vs)):
+            a,b,c=vs[i-1],vs[i],vs[(i+1)%len(vs)]
+            if length(sub(b,a))<TOL or length(cross(sub(b,a),sub(c,b)))<TOL*TOL:
+                del vs[i]; changed=True; break
+    return vs
+
+
 def pair_adjacent(model):
     """Split coplanar partial overlaps before pairing; keep original face provenance."""
     m = normalize(model)
@@ -282,6 +294,14 @@ def pair_adjacent(model):
                     item=fragment(w,part,basis);item['surfaceId']=s['id'];openings.append(item);contained=True
         if not contained: openings.append(w)
     m['openings']=openings
+    # EnergyPlus needs both sides of an interzone pair to have the same vertices in reverse order.
+    for s in m['surfaces']:
+        s['vertices']=without_collinear(s['vertices'])
+    byid={s['id']:s for s in m['surfaces']}
+    for s in m['surfaces']:
+        other=byid.get(s.get('adjacentSurfaceId'))
+        if s.get('boundary')=='Surface' and other and s['id']<other['id']:
+            other['vertices']=[list(p) for p in reversed(s['vertices'])]
     surfaces={s['id']:s for s in m['surfaces']}
     for i,a in enumerate(openings):
         parent=surfaces.get(a.get('surfaceId'),{})

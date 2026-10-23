@@ -75,7 +75,7 @@ def bounded(value, name, low, high):
 
 def construction_kind(c):
     kind=c.get('kind')
-    if kind in ('layers','glazing','nomass'):
+    if kind in ('layers','glazing','nomass','airboundary'):
         return kind
     if 'u' in c and not c.get('layers'):
         return 'glazing'
@@ -86,7 +86,7 @@ def construction_kind(c):
 
 def material_resistance(c):
     kind=construction_kind(c)
-    if kind=='glazing':
+    if kind in ('glazing','airboundary'):
         return None
     if kind=='nomass':
         return positive(c.get('resistance'), '熱抵抗')
@@ -101,6 +101,8 @@ def reference_u(c):
     kind=construction_kind(c)
     if kind=='glazing':
         return {'kind':kind, 'r':None, 'u':positive(c.get('u'),'U値'), 'uOut':None, 'uIn':None}
+    if kind=='airboundary':
+        return {'kind':kind, 'r':None, 'u':None, 'uOut':None, 'uIn':None}
     r=material_resistance(c)
     return {'kind':kind, 'r':r, 'u':None, 'uOut':1/(r+FILM_IN+FILM_OUT), 'uIn':1/(r+FILM_IN+FILM_IN)}
 
@@ -248,6 +250,13 @@ def build(raw):
             if c.get('visibleTransmittance') is not None: glazing['visible_transmittance']=c['visibleTransmittance']
             add('WindowMaterial:SimpleGlazingSystem',name+'Glass',**glazing)
             add('Construction',name,outside_layer=name+'Glass')
+        elif kind=='airboundary':
+            method=c.get('airExchange','None')
+            if method not in ('None','SimpleMixing'):
+                raise ValueError(key+': 空気境界の混合方法はNoneまたはSimpleMixingです')
+            fields=dict(air_exchange_method=method)
+            if method=='SimpleMixing': fields['simple_mixing_air_changes_per_hour']=positive(c.get('mixingACH',.5),key+'混合回数',True)
+            add('Construction:AirBoundary',name,**fields)
         elif kind=='nomass':
             lname=name+'__NoMass'
             add('Material:NoMass',lname,roughness='MediumRough',thermal_resistance=positive(c.get('resistance'),key+'熱抵抗'),**absorb(c,key))
@@ -303,6 +312,8 @@ def build(raw):
         bc=s['boundary']
         if construction_kind(m['constructions'][s['construction']])=='glazing':
             raise ValueError(s['id']+': 不透明面に窓仕様は使えません')
+        if construction_kind(m['constructions'][s['construction']])=='airboundary' and bc!='Surface':
+            raise ValueError(s['id']+': 空気境界は別の部屋に接する面だけに使えます')
         fields=dict(surface_type=s['type'],construction_name=s['construction'],zone_name=rnames[s['roomId']],outside_boundary_condition=bc,sun_exposure='SunExposed' if bc=='Outdoors' else 'NoSun',wind_exposure='WindExposed' if bc=='Outdoors' else 'NoWind',vertices=[dict(zip(('vertex_x_coordinate','vertex_y_coordinate','vertex_z_coordinate'),p)) for p in s['vertices']])
         if bc=='Surface':
             fields['outside_boundary_condition_object']=snames[s['adjacentSurfaceId']]

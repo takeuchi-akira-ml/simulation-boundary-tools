@@ -21,3 +21,45 @@ assert.equal(ambiguous.openings[0].construction,'window');assert.equal(ambiguous
 const mismatch=model();ctx.window.applyArchitrendToBoundaryModel(mismatch,{...data,validation:{windows:{crossOk:false}}},context);assert.equal(mismatch.surfaces[0].construction,'wall');
 const csvOnly=model();ctx.window.applyArchitrendToBoundaryModel(csvOnly,{windows:[{id:'A',floor:'1',width:1,height:1,u:2,uSource:'CSV概算',eta:null}],rooms:[]},context);assert.equal(csvOnly.constructions.AT_Source_window_win1.shgc,.5);
 console.log('PASS: U/R conversion, window per-property data, room transfer, no invented VT, floor/linear-U protection, ambiguity, mismatch, manual edits, repeat import');
+
+const layer=(name,lambda,mm)=>({name,conductivity:lambda,thicknessMm:mm,resistance:+(mm/1000/lambda).toFixed(3),bridgeResistance:null});
+const assemblies={'屋根(1)':{label:'屋根(1)',part:'屋根',spec:'屋根（外張断熱）ﾈｵﾏﾌｫｰﾑ45＋45',layers:[layer('ﾈｵﾏﾌｫｰﾑ45',.02,45),layer('ｽﾀｲﾛｴｰｽ',.028,30)],rsi:.09,rse:0,ratio:{ins:1,bridge:0},u:.218},
+  '外壁(1)':{label:'外壁(1)',part:'外壁',spec:'大壁(外張断熱) ﾈｵﾏﾌｫｰﾑ45',layers:[layer('ﾈｵﾏﾌｫｰﾑ45',.02,45)],rsi:.11,rse:.11,ratio:{ins:1,bridge:0},u:.405}};
+const layeredModel=model();ctx.window.applyArchitrendToBoundaryModel(layeredModel,{...data,assemblies,sources:{...data.sources,assemblies:'PDF p.2'}},context);
+const roof=layeredModel.constructions.AT_Source_roof;
+assert.equal(roof.kind,'layers');assert.equal(layeredModel.surfaces.find(s=>s.id==='roof').construction,'AT_Source_roof');
+assert.deepEqual(clone(roof.layers.map(l=>[l.name,l.thickness,l.conductivity])),[['スタイロエース',.03,.028],['ネオマフォーム45',.045,.02]],'PDF lists layers from the room side; EP needs outside first');
+assert.ok(roof.layers.every(l=>l.density>0&&l.specificHeat>0&&l.architrendAssumed),'Assumed density/specific heat are recorded');
+assert.match(layeredModel.constructions.AT_Source_wall.architrendSource,/PDF p\.2/);
+assert.ok(layeredModel.architrendImport.notes.some(n=>/密度・比熱は材料名からの仮定値/.test(n)));
+const bridged=model();ctx.window.applyArchitrendToBoundaryModel(bridged,{...data,assemblies:{...assemblies,'外壁(1)':{...assemblies['外壁(1)'],ratio:{ins:.83,bridge:.17}}}},context);
+assert.equal(bridged.constructions.AT_Source_wall.kind,'nomass','Thermal bridges keep the averaged U-value');assert.equal(bridged.constructions.AT_Source_roof.kind,'layers');
+const twoWalls=model();ctx.window.applyArchitrendToBoundaryModel(twoWalls,{...data,assemblies:{...assemblies,'外壁(2)':{...assemblies['外壁(1)'],label:'外壁(2)'}}},context);
+assert.equal(twoWalls.constructions.AT_Source_wall.kind,'nomass','Several wall specs cannot be mapped to faces');
+const unknown=model();ctx.window.applyArchitrendToBoundaryModel(unknown,{...data,assemblies:{'外壁(1)':{...assemblies['外壁(1)'],layers:[layer('構造用合板',.16,12)]}}},context);
+assert.equal(unknown.constructions.AT_Source_wall.kind,'nomass','Unknown non-insulation layers are not invented');
+console.log('PASS: PDF insulation layers → layered constructions, outside-first order, assumed density/specific heat, bridge/multi-spec/unknown fallbacks');
+
+// Positioned 外皮仕様表 parsing, laid out like ARCHITREND's two-column page.
+const parser={console};vm.createContext(parser);
+const at=fs.readFileSync('js/10-architrend.js','utf8'),pick=name=>at.match(new RegExp('function '+name+'\\([\\s\\S]*?\\n}\\n'))[0];
+vm.runInContext(['normalizePdfText','groupPdfItemsIntoLines','parsePositionedAssemblies'].map(pick).join('\n'),parser);
+const items=[],row=(y,...cells)=>cells.forEach(([x,text])=>items.push({text,x,y}));
+row(699,[315,'屋根(1)'],[351,'屋根（外張断熱）ﾈｵﾏﾌｫｰﾑ45＋45'],[624,'開口部']);row(686,[535,'断熱部']);row(679,[474,'部位区分'],[572,'熱橋部']);
+row(658,[468,'面積比率(a)'],[541,'1.000'],[577,'0.000'],[624,'窓(1)'],[930,'2.150']);row(648,[470,'λ'],[510,'d'],[534,'D/λ(㎡K/W)']);
+row(638,[315,'室内側表面熱伝達抵抗Rsi'],[487,'－'],[541,'0.090'],[577,'0.000']);row(628,[315,'ﾈｵﾏﾌｫｰﾑ45'],[466,'0.0200'],[508,'45.0'],[541,'2.250'],[580,'－']);
+row(611,[624,'基礎(1)'],[653,'ﾀｰﾏｲﾄﾊﾞﾘｱﾌｫｰﾑ50+ﾈｵﾏ45 （800）']);row(607,[315,'外気側表面熱伝達抵抗Rse'],[541,'0.000'],[577,'0.000']);
+row(590,[630,'R1'],[653,'外気側立上り'],[737,'ﾀｰﾏｲﾄﾊﾞﾘｱﾌｫｰﾑ(防蟻)'],[916,'0.0340'],[967,'50.0'],[1005,'1.470']);row(587,[315,'熱貫流率'],[541,'0.218']);
+row(577,[315,'平均熱貫流率'],[390,'Ui＝Σ(a×Un)[W/㎡K]'],[577,'0.218']);row(570,[630,'R3'],[653,'外気側底盤部分'],[737,'無し'],[920,'－']);
+row(550,[315,'外壁(1)'],[351,'大壁(外張断熱) ﾈｵﾏﾌｫｰﾑ45']);row(534,[630,'H1'],[653,'地盤面からの基礎等の寸法'],[1005,'0.400']);
+row(537,[535,'断熱部']);row(529,[474,'部位区分'],[572,'熱橋部']);row(509,[468,'面積比率(a)'],[541,'0.830'],[577,'0.170']);row(499,[470,'λ'],[510,'d'],[534,'D/λ(㎡K/W)']);
+row(478,[315,'高性能ｸﾞﾗｽｳｰﾙ16K'],[466,'0.0380'],[508,'105.0'],[541,'2.763'],[580,'－']);row(441,[624,'床(1)']);row(54,[1035,'外皮仕様表']);
+const page={number:2,width:1190,items};page.lines=parser.groupPdfItemsIntoLines(items);
+const parsed=parser.parsePositionedAssemblies([page]);
+assert.deepEqual(clone(Object.keys(parsed.assemblies)),['屋根(1)','外壁(1)']);
+assert.deepEqual(JSON.parse(JSON.stringify(parsed.assemblies['屋根(1)'].layers)),[{name:'ﾈｵﾏﾌｫｰﾑ45',conductivity:.02,thicknessMm:45,resistance:2.25,bridgeResistance:null}]);
+assert.equal(parsed.assemblies['屋根(1)'].rsi,.09);assert.equal(parsed.assemblies['屋根(1)'].rse,0);assert.equal(parsed.assemblies['屋根(1)'].u,.218);
+assert.deepEqual({...parsed.assemblies['外壁(1)'].ratio},{ins:.83,bridge:.17});
+assert.equal(parsed.foundation.insulation[0].material,'ﾀｰﾏｲﾄﾊﾞﾘｱﾌｫｰﾑ(防蟻)');assert.equal(parsed.foundation.insulation[0].thicknessMm,50);
+assert.equal(parsed.foundation.insulation[1].material,null);assert.equal(parsed.foundation.dims.H1,.4);
+console.log('PASS: 外皮仕様表 blocks per column, room-side layer rows, Rsi/Rse/Ui, area ratios, foundation R/H rows');

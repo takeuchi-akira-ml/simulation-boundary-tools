@@ -16,7 +16,7 @@
       <div id="pipeAtHost"></div><div id="pipeRhinoInput"><p class="pipe-note">BT::Rooms に閉じた部屋形状、BT::Windows / Doors / Shades に開口・日除けを作り、専用スクリプトから書き出します。</p><a href="scripts/rhino_export.py" download>Rhino書出スクリプト</a></div>
       <div class="pipe-row"><label>建物JSON（Rhino・保存データの再開用）<input id="pipeModelFile" type="file" accept=".json"></label><button type="button" id="pipeBuildAt">取込済みARCHITRENDから部屋候補を作る</button><button type="button" id="pipeSample">単室サンプル</button></div>
       <div id="pipeInputStatus" class="pipe-errors" role="status" aria-live="polite" hidden></div>
-      <p class="pipe-note" id="pipeAtNote">ARCHITRENDの部屋候補は床輪郭と高さから作ります。階間は独立ゾーンにせず、下階のボリュームに含めて上階床までつなげます。勾配天井・隣接面・窓の割当は次の画面で確認・修正してください。</p>
+      <p class="pipe-note" id="pipeAtNote">ARCHITRENDの部屋候補は床輪郭と高さから作ります。階間は独立ゾーンにせず、下階のボリュームに含めて上階床までつなげます。3DSの屋根面から、天井の上に小屋裏、天井のない部屋は勾配天井の形を作り、基礎の面から床下を作ります。隣接面・窓の割当は次の画面で確認・修正してください。</p>
     </section>
     <section class="pipe-section" id="pipeReview"><h2>02 部屋・面を確認</h2>
       <div id="pipeGhost" class="ghost-viewer">
@@ -26,6 +26,7 @@
         <div class="ghost-options"><label>面の濃さ<input type="range" data-view="opacity" min="3" max="50" value="14"></label><label><input type="checkbox" data-view="roof" checked> 屋根・天井を表示</label><label><input type="checkbox" data-view="labels" checked> ゾーン名を表示</label></div>
       </div><p id="pipeGeometrySummary" class="pipe-note">モデルを読み込んでください。</p>
       <div class="pipe-row"><label>北方向（度）<input type="number" id="pipeNorth" value="0" step="1"></label><button type="button" id="pipePair">部屋同士の壁・床を自動でつなぐ</button><button type="button" id="pipeValidate">入力に問題がないか確認</button></div><div id="pipeValidation" class="pipe-errors" role="status">未検証</div>
+      <div id="pipeEnvelopeModes" hidden><div class="pipe-row"><label>屋根・天井の断熱<select id="pipeRoofInsulation"><option value="roof">屋根断熱（小屋裏は断熱の内側）</option><option value="ceiling">天井断熱（小屋裏は外気で換気）</option></select></label><label>床下の断熱<select id="pipeFloorInsulation"><option value="foundation">基礎断熱（床下は断熱の内側）</option><option value="floor">床断熱（床下は外気で換気）</option></select></label></div><ul id="pipeEnvelopeNotes" class="pipe-note"></ul></div>
       <details><summary>面・開口の境界と材料を編集</summary><div id="pipeFaces" class="pipe-scroll"></div></details>
       <div id="pipeFaceEditor" hidden><h3 id="pipeFaceTitle"></h3><label>頂点座標（1行に X Y Z、単位 m、室外から見て反時計回り）<textarea id="pipeVertices"></textarea></label><button type="button" id="pipeApplyVertices">この面の頂点を更新</button></div>
       <details><summary>建物データの詳細編集・追加</summary><p class="pipe-note">部屋・面の追加や分割は建物JSONを編集して反映できます。通常の条件変更は上の一覧を使ってください。</p><textarea id="pipeModelEditor" aria-label="建物JSON詳細"></textarea><button type="button" id="pipeApplyModel">詳細編集を反映</button><button type="button" id="pipeSaveModel">建物JSONを書き出す</button></details>
@@ -166,7 +167,7 @@
   function optNumber(value,attrs){return '<input type="number" step="any" placeholder="未入力" value="'+(value==null?'':esc(value))+'" '+attrs+'>';}
   function options(items,value){return items.map(([id,name])=>'<option value="'+esc(id)+'"'+(id===value?' selected':'')+'>'+esc(name)+'</option>').join('');}
   function constructionKind(c){
-    if(c.kind==='layers'||c.kind==='glazing'||c.kind==='nomass') return c.kind;
+    if(c.kind==='layers'||c.kind==='glazing'||c.kind==='nomass'||c.kind==='airboundary') return c.kind;
     if(c.u!=null && !c.layers) return 'glazing';
     if(c.resistance!=null && !c.layers) return 'nomass';
     return 'layers';
@@ -174,6 +175,7 @@
   function constructionPerf(c){
     const kind=constructionKind(c);
     if(kind==='glazing') return {kind,u:+c.u};
+    if(kind==='airboundary') return {kind};
     const r=kind==='nomass'?+c.resistance:(c.layers||[]).reduce((sum,l)=>sum+(+l.conductivity>0?+l.thickness/+l.conductivity:NaN),0);
     return {kind,r,uOut:1/(r+.15),uIn:1/(r+.22)};
   }
@@ -182,6 +184,7 @@
   function constructionSummary(m,id){
     const c=m.constructions[id], p=constructionPerf(c), n=[...m.surfaces,...m.openings].filter(s=>s.construction===id).length, memo=c.label?c.label+'  ':'';
     if(p.kind==='glazing') return id+'  '+memo+'SimpleGlazing  U '+fmt3(c.u)+'  SHGC '+fmt3(c.shgc)+'  VT '+fmt3(c.visibleTransmittance)+'  割当 '+n+'面';
+    if(p.kind==='airboundary') return id+'  '+memo+'AirBoundary  '+(c.airExchange==='SimpleMixing'?'混合 '+fmt3(c.mixingACH)+' 回/h':'混合なし')+'  割当 '+n+'面';
     if(p.kind==='nomass') return id+'  '+memo+'NoMass  R '+fmt3(c.resistance)+'  外気側の参考U '+fmt3(p.uOut)+'  室内側の参考U '+fmt3(p.uIn)+'  割当 '+n+'面';
     return id+'  '+memo+'多層'+(c.layers||[]).length+'  材料R '+fmt3(p.r)+'  外気側の参考U '+fmt3(p.uOut)+'  室内側の参考U '+fmt3(p.uIn)+'  割当 '+n+'面';
   }
@@ -235,13 +238,14 @@
     return Object.entries(m.constructions).map(([key,c])=>{
       const kind=constructionKind(c), mat='data-material="'+esc(key)+'"';
       let body;
-      if(kind==='glazing') body='<div class="pipe-row">'+[['u','U値 W/m²K'],['shgc','日射熱取得率 SHGC'],['visibleTransmittance','可視光透過率']].map(([k,label])=>'<label>'+label+number(c[k],mat+' data-key="'+k+'"')+'</label>').join('')+'</div>';
+      if(kind==='airboundary') body='<div class="pipe-row"><label>空気の混合<select '+mat+' data-key="airExchange">'+options([['SimpleMixing','あり（SimpleMixing）'],['None','なし']],c.airExchange||'None')+'</select></label><label>混合回数 回/h（小さい方の室容積基準）'+number(c.mixingACH??.5,mat+' data-key="mixingACH"')+'</label></div><p class="pipe-note">Construction:AirBoundary です。吹抜・階段で区切った室を、壁のない空気境界でつなぎます。CFD出力では面を出しません。</p>';
+      else if(kind==='glazing') body='<div class="pipe-row">'+[['u','U値 W/m²K'],['shgc','日射熱取得率 SHGC'],['visibleTransmittance','可視光透過率']].map(([k,label])=>'<label>'+label+number(c[k],mat+' data-key="'+k+'"')+'</label>').join('')+'</div>';
       else if(kind==='nomass') body='<div class="pipe-row">'+[['resistance','熱抵抗 m²K/W',c.resistance],['thermalAbsorptance','長波放射率',c.thermalAbsorptance??.9],['solarAbsorptance','日射吸収率',c.solarAbsorptance??.7],['visibleAbsorptance','可視吸収率',c.visibleAbsorptance!=null?c.visibleAbsorptance:(c.solarAbsorptance??.7)]].map(([k,label,value])=>'<label>'+label+number(value,mat+' data-key="'+k+'"')+'</label>').join('')+'</div>';
       else {
         body='<div class="pipe-scroll">'+table(['材料名','厚み m','熱伝導率','密度','比熱','長波放射率','日射吸収率','可視吸収率',''],(c.layers||[]).map((l,j)=>{
           const a=mat+' data-layer="'+j+'"';
           return [textInput(l.name||'',a+' data-key="name" aria-label="材料名"'),...['thickness','conductivity','density','specificHeat'].map(k=>number(l[k],a+' data-key="'+k+'"')),number(l.thermalAbsorptance??.9,a+' data-key="thermalAbsorptance"'),number(l.solarAbsorptance??.7,a+' data-key="solarAbsorptance"'),number(layerVisible(l),a+' data-key="visibleAbsorptance"'),c.layers.length>1?'<button type="button" data-remove-layer="'+esc(key)+'" data-index="'+j+'">層を削除</button>':''];
-        }))+'</div><button type="button" data-add-layer="'+esc(key)+'">層を追加</button>';
+        }))+'</div>'+((c.layers||[]).some(l=>l.architrendAssumed)?'<p class="pipe-note">資料にあるのは断熱材のλ・厚みだけです。密度・比熱は仮定値です（'+esc([...new Set(c.layers.filter(l=>l.architrendAssumed).map(l=>l.architrendAssumed))].join('、'))+'）。値を直すと仮定の表示は消えます。石膏ボード等の層は必要に応じて追加してください。</p>':'')+'<button type="button" data-add-layer="'+esc(key)+'">層を追加</button>';
       }
       return '<details class="pipe-const" open><summary><span data-const-summary="'+esc(key)+'">'+esc(constructionSummary(m,key))+'</span></summary><div class="pipe-row"><label>構成名（Construction）<input data-rename="'+esc(key)+'" value="'+esc(key)+'"></label><label>メモ'+textInput(c.label||'',mat+' data-key="label"')+'</label></div>'+body+'<p class="pipe-note">内壁へ使うときの FlowDesigner 材質と疑似厚みです。EPの層構成とは別です。</p><div class="pipe-row"><label>FlowDesignerの材質名'+textInput(c.cfdMaterial||'',mat+' data-key="cfdMaterial"')+'</label><label>CFD疑似厚み m'+number(c.cfdThickness,mat+' data-key="cfdThickness"')+'</label></div><div class="pipe-row"><button type="button" data-copy-construction="'+esc(key)+'">この構成を複製</button><button type="button" data-delete-construction="'+esc(key)+'">この構成を削除</button></div></details>';
     }).join('');
@@ -249,6 +253,8 @@
   function render(){
     const m=state.model;if(!m){setupGuide.render();updateButtons();return;}
     $('pipeNorth').value=m.north;
+    const zones=m.envelopeZones;$('pipeEnvelopeModes').hidden=!zones||!(zones.attics.length||zones.crawlspaces.length);
+    if(zones){$('pipeRoofInsulation').value=m.settings.roofInsulation||'ceiling';$('pipeFloorInsulation').value=m.settings.floorInsulation||'floor';$('pipeRoofInsulation').disabled=!zones.attics.length;$('pipeFloorInsulation').disabled=!zones.crawlspaces.length;$('pipeEnvelopeNotes').innerHTML=[...(zones.modeNotes||[]),...zones.notes].map(n=>'<li>'+esc(n)+'</li>').join('');}
     $('pipeRooms').innerHTML=table(['部屋','空調','人数','照明 W/m²','機器 W','機器 W/m²','換気 回/h','漏気 回/h'],m.rooms.map((r,i)=>['<input data-room="'+i+'" data-key="name" value="'+esc(r.name||r.id)+'" aria-label="部屋名">','<input type="checkbox" data-room="'+i+'" data-key="conditioned" '+(r.conditioned!==false?'checked':'')+' aria-label="空調対象">',number(r.people,'data-room="'+i+'" data-key="people" aria-label="人数"'),optNumber(r.lightsWm2,'data-room="'+i+'" data-key="lightsWm2" data-optional="1" aria-label="照明"'),number(r.equipmentW,'data-room="'+i+'" data-key="equipmentW" aria-label="機器W"'),optNumber(r.equipmentWm2,'data-room="'+i+'" data-key="equipmentWm2" data-optional="1" aria-label="機器W/m²"'),number(r.ventilationACH,'data-room="'+i+'" data-key="ventilationACH" aria-label="換気"'),optNumber(r.infiltrationACH,'data-room="'+i+'" data-key="infiltrationACH" data-optional="1" aria-label="漏気"')]));
     const constructs=Object.entries(m.constructions).map(([id,c])=>[id,id+(c.label?'  '+c.label:'')]);
     const items=[...m.surfaces.map(s=>({s,kind:'surfaces'})),...m.openings.map(s=>({s,kind:'openings'}))];
@@ -299,6 +305,9 @@
       m.surfaces.push({id:rid+'_F',roomId:rid,type:'Floor',boundary:'Outdoors',vertices:bottom.slice().reverse()},{id:rid+'_R',roomId:rid,type:'Roof',boundary:'Outdoors',vertices:top});
       for(let j=0;j<ring.length;j++){const k=(j+1)%ring.length;m.surfaces.push({id:rid+'_W'+j,roomId:rid,type:'Wall',boundary:'Outdoors',vertices:[bottom[j],bottom[k],top[k],top[j]]});}
     }
+    let zoneError='';
+    try{boundaryAtZones.build(m,atMesh.meshFaces||[],atMesh.rooms);}
+    catch(e){zoneError=e.message;m.surfaces=m.surfaces.filter(s=>!s.zoneRole);m.rooms=m.rooms.filter(r=>!r.zoneKind);delete m.envelopeZones;}
     const vec=p=>[p.x,p.y,p.z];
     for(const [i,f] of (atMesh.meshFaces||[]).entries()){
       if(f.kind!=='window'&&f.sslKey!=='window')continue;
@@ -316,19 +325,22 @@
       m.openings.push(match||{id:'AT_WIN'+i,surfaceId:'',type:'Window',vertices:vs});
     }
     hydrate(m);
+    if(zoneError)inputStatus('小屋裏・床下・勾配天井は作れませんでした：'+zoneError+' 部屋は床輪郭と高さの形で作ります。',true);
     captureAtSources();
     $('pipeGeometrySummary').textContent=m.rooms.length+'室の部屋候補を表示しました。隣接面・熱条件は未検証です。';
     await serviceReady;
     if(!token){
-      syncAtModel(true);
+      boundaryAtZones.applyModes(state.model,atLastParse?.result);syncAtModel(true);
       inputStatus('部屋候補を表示しました。02で形を確認できます。隣接面の処理・検証・IDF保存には BoundaryTool.vbs から起動してください。直接開いた画面の設定は「建物JSONを書き出す」で保存し、起動後に読み込めます。',true);
       return;
     }
     const paired=await api('/api/pair',{model:state.model});state.model=paired.model;
     for(const s of state.model.surfaces)if(s.boundary==='Surface')s.construction='partition';
+    boundaryAtZones.applyModes(state.model,atLastParse?.result);
     syncAtModel(true);changed();render();status('部屋候補を作成しました。床の地盤／外気、屋根勾配、開口、人数・発熱を確認してください。');
     const check=await validate();
-    inputStatus(check.valid?'部屋候補を作成しました。下の「02 部屋・面」に建物を表示しています。': '部屋候補を表示しましたが、修正が必要です。02の検証結果を確認してください。',!check.valid);
+    const z=state.model.envelopeZones,zoneText=z?[z.attics.length?'小屋裏'+z.attics.length+'室':'',z.sloped.length?'勾配天井'+z.sloped.length+'室':'',z.voids.length?'吹抜'+z.voids.length+'室':'',z.crawlspaces.length?'床下'+z.crawlspaces.length+'室':''].filter(Boolean).join('・'):'';
+    if(!zoneError)inputStatus((check.valid?'部屋候補を作成しました。下の「02 部屋・面」に建物を表示しています。': '部屋候補を表示しましたが、修正が必要です。02の検証結果を確認してください。')+(zoneText?' 屋根・基礎の面から'+zoneText+'を作りました。断熱方式は02で選べます。':''),!check.valid);
   }
   function download(blob,name){const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   async function poll(){
@@ -374,6 +386,7 @@
   [['pipeHeatSupply','maxHeatingSupply'],['pipeCoolSupply','minCoolingSupply'],['pipeHeatHumid','maxHeatingHumidity'],['pipeCoolHumid','minCoolingHumidity'],['pipeShr','coolingSHR']].forEach(([id,key])=>$(id).onchange=()=>{if(!state.model)return;state.model.settings[key]=$(id).value===''?null:+$(id).value;markThermal();refreshSheet();});
   $('pipeHvacMode').onchange=()=>{if(!state.model)return;state.model.settings.hvacMode=$('pipeHvacMode').value;if(state.model.settings.hvacMode==='season'){if(!(state.model.settings.heatingPeriods||[]).length) state.model.settings.heatingPeriods=[{startMonth:1,startDay:1,endMonth:1,endDay:31}]; if(!(state.model.settings.coolingPeriods||[]).length) state.model.settings.coolingPeriods=[{startMonth:6,startDay:1,endMonth:9,endDay:30}];} markThermal();render();};
   $('pipeIworksHvac').onclick=()=>{if(!state.model)return;Object.assign(state.model.settings,{heating:24,cooling:26,hvacMode:'season',heatingPeriods:[{startMonth:1,startDay:1,endMonth:4,endDay:16},{startMonth:11,startDay:9,endMonth:12,endDay:31}],coolingPeriods:[{startMonth:5,startDay:6,endMonth:10,endDay:18}],maxHeatingSupply:50,minCoolingSupply:13,maxHeatingHumidity:.0156,minCoolingHumidity:.0077,coolingSHR:.7,peopleRadiant:.3,lightsRadiant:0,equipmentRadiant:0,equipmentLatent:0});markThermal();render();};
+  [['pipeRoofInsulation','roofInsulation'],['pipeFloorInsulation','floorInsulation']].forEach(([id,key])=>$(id).onchange=()=>{if(!state.model)return;state.model.settings[key]=$(id).value;boundaryAtZones.applyModes(state.model,typeof atLastParse!=='undefined'?atLastParse?.result:null);markThermal();render();});
   $('pipeAddLayers').onclick=()=>addConstruction('layers');
   $('pipeAddGlazing').onclick=()=>addConstruction('glazing');
   $('pipeAddNomass').onclick=()=>addConstruction('nomass');
@@ -381,7 +394,7 @@
   $('pipeSchedules').onchange=e=>{const t=e.target;if(!t.dataset.schedule||!state.model)return;ensureSchedule(t.dataset.schedule);const arr=state.model.settings[t.dataset.schedule].slice();arr[+t.dataset.hour]=+t.value;state.model.settings[t.dataset.schedule]=arr;markThermal();refreshSheet();};
   $('pipePeriods').onchange=e=>{const t=e.target;if(!t.dataset.period)return;state.model.settings[t.dataset.period][+t.dataset.index][t.dataset.part]=+t.value;markThermal();refreshSheet();};
   $('pipePeriods').onclick=e=>{if(!state.model)return;const add=e.target.closest('[data-add-period]'),rm=e.target.closest('[data-remove-period]');if(add){state.model.settings[add.dataset.addPeriod].push({startMonth:1,startDay:1,endMonth:1,endDay:31});markThermal();render();}if(rm){const list=state.model.settings[rm.dataset.removePeriod];list.splice(+rm.dataset.index,1);if(!list.length) list.push({startMonth:1,startDay:1,endMonth:1,endDay:31});markThermal();render();}};
-  $('pipeMaterials').onchange=e=>{const t=e.target;if(!state.model)return;if(t.dataset.rename){renameConstruction(t.dataset.rename,t.value);return;}if(!t.dataset.material)return;const c=state.model.constructions[t.dataset.material];const host=t.dataset.layer===undefined?c:c.layers[+t.dataset.layer];const text=t.dataset.key==='cfdMaterial'||t.dataset.key==='label'||t.dataset.key==='name';host[t.dataset.key]=text?t.value:+t.value;if(t.dataset.key==='solarAbsorptance'&&host.visibleAbsorptance==null){const vis=(t.closest('tr')||t.closest('.pipe-row'))?.querySelector('[data-key="visibleAbsorptance"]'); if(vis) vis.value=t.value;} markThermal();paintSummary(t.dataset.material);};
+  $('pipeMaterials').onchange=e=>{const t=e.target;if(!state.model)return;if(t.dataset.rename){renameConstruction(t.dataset.rename,t.value);return;}if(!t.dataset.material)return;const c=state.model.constructions[t.dataset.material];const host=t.dataset.layer===undefined?c:c.layers[+t.dataset.layer];const text=t.dataset.key==='cfdMaterial'||t.dataset.key==='label'||t.dataset.key==='name'||t.dataset.key==='airExchange';host[t.dataset.key]=text?t.value:+t.value;if(t.dataset.key==='density'||t.dataset.key==='specificHeat')delete host.architrendAssumed;if(t.dataset.key==='solarAbsorptance'&&host.visibleAbsorptance==null){const vis=(t.closest('tr')||t.closest('.pipe-row'))?.querySelector('[data-key="visibleAbsorptance"]'); if(vis) vis.value=t.value;} markThermal();paintSummary(t.dataset.material);};
   $('pipeMaterials').onclick=e=>{if(!state.model)return;const t=e.target.closest('button');if(!t)return;if(t.dataset.addLayer){state.model.constructions[t.dataset.addLayer].layers.push(blankLayer());markThermal();render();}if(t.dataset.removeLayer){const layers=state.model.constructions[t.dataset.removeLayer].layers;if(layers.length>1) layers.splice(+t.dataset.index,1);markThermal();render();}if(t.dataset.copyConstruction){state.model.constructions[freshId(t.dataset.copyConstruction)]=clone(state.model.constructions[t.dataset.copyConstruction]);markThermal();render();}if(t.dataset.deleteConstruction){const id=t.dataset.deleteConstruction;if([...state.model.surfaces,...state.model.openings].some(s=>s.construction===id)){$('pipeIdfSheet').textContent=id+' は面に割り当てられているので削除できません。先に別の構成へ付け替えてください。';return;}delete state.model.constructions[id];markThermal();render();}};
   function renameConstruction(oldId,raw){
     const id=String(raw||'').trim();

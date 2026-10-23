@@ -44,10 +44,12 @@
         }]});
       }
     }
-    materialTask('wall','外壁の仕様',m.surfaces.filter(s=>s.type==='Wall'&&s.boundary==='Outdoors'));
-    materialTask('roof','屋根・最上階の天井の仕様',m.surfaces.filter(s=>['Roof','Ceiling'].includes(s.type)&&s.boundary==='Outdoors'));
-    materialTask('floor','外気・地盤側の床の仕様',m.surfaces.filter(s=>s.type==='Floor'&&s.boundary!=='Surface'&&s.boundary!=='Adiabatic'));
-    const floors=m.surfaces.filter(s=>s.type==='Floor'&&s.boundary!=='Surface');
+    // Attic / crawlspace parts follow the insulation choice in 02, not a per-face confirmation.
+    const own=m.surfaces.filter(s=>!s.modeConstruction);
+    materialTask('wall','外壁の仕様',own.filter(s=>s.type==='Wall'&&s.boundary==='Outdoors'));
+    materialTask('roof','屋根・最上階の天井の仕様',own.filter(s=>['Roof','Ceiling'].includes(s.type)&&s.boundary==='Outdoors'));
+    materialTask('floor','外気・地盤側の床の仕様',own.filter(s=>s.type==='Floor'&&s.boundary!=='Surface'&&s.boundary!=='Adiabatic'));
+    const floors=own.filter(s=>s.type==='Floor'&&s.boundary!=='Surface');
     const low=Math.min(...floors.flatMap(s=>s.vertices.map(p=>p[2])));
     const bottom=floors.filter(s=>s.vertices.every(p=>Math.abs(p[2]-low)<.05)).map(s=>s.id);
     if(bottom.length)add({id:'floor-boundary',title:'最下階の床の接し方',step:0,description:'地盤に直接接する床か、床下・外気側として扱う床かを確認します。',fields:[{
