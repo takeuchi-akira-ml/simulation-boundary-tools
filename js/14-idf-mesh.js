@@ -442,7 +442,12 @@ function idfMeshCantileverFacesMm(){
   const src=cfdMeshSource();
   return ((src && src.faces) || [])
     .filter(function(f){ return f && (f.sslKey==='floor_out' || f.cantilever || f.nameJa==='2F床'); })
-    .map(idfMeshToMm)
+    .flatMap(function(f){
+      // Triangles, as for roofs: a hull over separate cantilevers at one
+      // height would span the ground-floor rooms between them.
+      const verts=idfMeshToMm(f);
+      return f.tris?.length?f.tris.map(t=>t.map(i=>verts[i])).filter(t=>t.length===3&&t.every(Boolean)):[verts];
+    })
     .filter(function(v){ return v.length>=3; });
 }
 function idfMeshIsFloor1(f){
@@ -609,31 +614,25 @@ function idfMeshBuildFillPrisms(){
   const cants=idfMeshCantileverFacesMm();
   if(!roofs.length && !cants.length) return null;
   let zTop=-Infinity;
-  const planes=[];
   roofs.forEach(function(verts){
     verts.forEach(function(v){ if(v.z>zTop) zTop=v.z; });
-    const plane=idfMeshFacePlane(verts);
-    if(!plane || Math.abs(plane.n.z)<0.05) return;
-    let group=planes.find(function(g){ return idfMeshSamePlane(g.plane, plane, 3*Math.PI/180, 30); });
-    if(!group){
-      group={plane:plane, pts:[]};
-      planes.push(group);
-    }
-    verts.forEach(function(v){ group.pts.push(v); });
   });
   const prisms=[];
   if(zTop>0){
-    planes.forEach(function(g){
-      const hull=idfMeshConvexHull2(g.pts);
-      if(hull.length<3) return;
-      const bot=hull.map(function(p){
-        const z=idfMeshPlaneZ(g.plane, p.x, p.y);
-        return {x:p.x, y:p.y, z:(z==null?g.pts[0].z:z)};
-      });
-      const maxDrop=bot.reduce(function(m,v){ return Math.max(m, zTop-v.z); }, 0);
+    // Fill above each roof triangle up to the ridge. A convex hull of all
+    // pieces in one roof plane bridges concave outlines (an L-shaped lower
+    // roof around an upper storey) and fills that storey's rooms. Pieces are
+    // merged back afterwards only where their union is already convex.
+    const seen=new Set();
+    roofs.forEach(function(tri){
+      const plane=idfMeshFacePlane(tri);
+      if(!plane || Math.abs(plane.n.z)<0.05) return;
+      const key=tri.map(v=>[v.x,v.y,v.z].map(n=>Math.round(n)).join(',')).sort().join(';');
+      if(seen.has(key)) return;seen.add(key);
+      const maxDrop=tri.reduce(function(m,v){ return Math.max(m, zTop-v.z); }, 0);
       if(maxDrop<30) return;
-      const top=bot.map(function(v){ return {x:v.x, y:v.y, z:zTop}; });
-      idfMeshPushPrism(prisms, bot, top);
+      const top=tri.map(function(v){ return {x:v.x, y:v.y, z:zTop}; });
+      idfMeshPushPrism(prisms, tri.map(v=>({x:v.x,y:v.y,z:v.z})), top);
     });
   }
   let zFloor1=idfMeshFloor1ZMm();
@@ -647,20 +646,15 @@ function idfMeshBuildFillPrisms(){
   prisms.push(...eaves);
   const excluded=idfMeshBuildBoundaryExclusionPrisms(zTop);
   prisms.push(...excluded);
-  const cantGroups=[];
-  cants.forEach(function(verts){
-    const z=verts.reduce(function(s,v){ return s+v.z; },0)/verts.length;
-    let g=cantGroups.find(function(x){ return Math.abs(x.z-z)<40; });
-    if(!g){ g={z:z, pts:[]}; cantGroups.push(g); }
-    verts.forEach(function(v){ g.pts.push(v); });
-  });
   if(zFillBase!=null){
-    cantGroups.forEach(function(g){
-      const hull=idfMeshConvexHull2(g.pts);
-      if(hull.length<3) return;
-      if(!(g.z-zFillBase>30)) return;
-      const bot=hull.map(function(p){ return {x:p.x, y:p.y, z:zFillBase}; });
-      const top=hull.map(function(p){ return {x:p.x, y:p.y, z:g.z}; });
+    const seenCant=new Set();
+    cants.forEach(function(tri){
+      const z=tri.reduce(function(s,v){ return s+v.z; },0)/tri.length;
+      if(!(z-zFillBase>30)) return;
+      const key=tri.map(v=>[v.x,v.y].map(n=>Math.round(n)).join(',')).sort().join(';')+'|'+Math.round(z);
+      if(seenCant.has(key)) return;seenCant.add(key);
+      const bot=tri.map(function(p){ return {x:p.x, y:p.y, z:zFillBase}; });
+      const top=tri.map(function(p){ return {x:p.x, y:p.y, z:z}; });
       idfMeshPushPrism(prisms, bot, top);
     });
   }
