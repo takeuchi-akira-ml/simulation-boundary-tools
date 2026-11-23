@@ -834,6 +834,40 @@ function atInsetRing(ring, setback){
   const valid=clean.every(function(p){ return atPointInRing(p.x,p.y,src); });
   return valid ? clean : [];
 }
+// The lowest overhead surface (ceiling, upper floor or roof) directly above the
+// given plan points. A room top may extend through an interstorey void to the
+// upper floor; a heat-source volume must stay below the room's own ceiling.
+function atFaceNormal(f){
+  const vs=f.verts||[];let nx=0,ny=0,nz=0;
+  for(let i=0;i<vs.length;i++){
+    const p=vs[i],q=vs[(i+1)%vs.length];
+    nx+=(p.y-q.y)*(p.z+q.z);ny+=(p.z-q.z)*(p.x+q.x);nz+=(p.x-q.x)*(p.y+q.y);
+  }
+  const len=Math.hypot(nx,ny,nz);
+  return len>0?{x:nx/len,y:ny/len,z:nz/len}:null;
+}
+function atOverheadZ(x, y, zFloor, faces){
+  let best=Infinity;
+  (faces||[]).forEach(function(f){
+    if(f.sslKey==='window'||!(f.verts||[]).length)return;
+    const n=atFaceNormal(f);
+    if(!n||Math.abs(n.z)<0.15)return;
+    if(!atPointInFaceXY(x,y,f))return;
+    const p=f.verts[0];
+    const z=p.z-(n.x*(x-p.x)+n.y*(y-p.y))/n.z;
+    if(isFinite(z)&&z>zFloor+0.1&&z<best)best=z;
+  });
+  return best;
+}
+function atRoomCeilingZ(room, faces, ring){
+  const pts=(ring||room&&room.ring||[]).slice();
+  if(!room||pts.length<3)return null;
+  let cx=0,cy=0;pts.forEach(function(p){cx+=p.x;cy+=p.y;});
+  pts.push({x:cx/pts.length,y:cy/pts.length});
+  let best=Infinity;
+  pts.forEach(function(p){best=Math.min(best,atOverheadZ(p.x,p.y,room.z,faces));});
+  return isFinite(best)?best:null;
+}
 function atBuildGainVolumes(mesh){
   const rooms=(mesh && mesh.rooms)||[];
   const winKeys=atMeshWindowKeys(mesh);
@@ -852,8 +886,13 @@ function atBuildGainVolumes(mesh){
       inner=atInsetRing(r.ring, used);
     }
     if(atRingAreaM2(inner)<0.15) inner=r.ring;
-    const zb=r.z+used;
-    const zt=r.zTop-used;
+    // Keep the volume under this room's own ceiling, not the upper floor.
+    const ceiling=atRoomCeilingZ(r,(mesh&&mesh.meshFaces)||[],inner);
+    const roofZ=ceiling!==null&&ceiling<r.zTop?ceiling:r.zTop;
+    let vertical=used;
+    if(!(roofZ-vertical>r.z+vertical+0.4)&&vertical>0.1)vertical=0.1;
+    const zb=r.z+vertical;
+    const zt=roofZ-vertical;
     if(!(zt>zb+0.4)) return;
     const bot=inner.map(function(p){ return {x:p.x, y:p.y, z:zb}; });
     const top=inner.map(function(p){ return {x:p.x, y:p.y, z:zt}; });
@@ -867,7 +906,8 @@ function atBuildGainVolumes(mesh){
     const name=r.name||('部屋'+(i+1));
     vols.push({
       zone:name, color:col, faces:faces, prisms:[{bot:bot, top:top}],
-      setback:used, how:'footprint', roomKey:r.key
+      setback:used, how:'footprint', roomKey:r.key,
+      ceilingZ:ceiling, topSource:ceiling!==null&&ceiling<r.zTop?'ceiling':'room-top'
     });
   });
   return vols;

@@ -459,6 +459,7 @@ function atSyncMeshWindowsToRooms(){
     }
   });
   atUnassignedWindows=nextUnassigned;
+  if(typeof atRefreshRoomCardNames==='function') atRefreshRoomCardNames();
   document.querySelectorAll('.room-card').forEach(card=>{
     const badge=card.querySelector('.room-window-link');
     if(!badge) return;
@@ -487,6 +488,7 @@ function atSyncEditedRoom(r){
     card.querySelector('.roomName').value=r.name;
     if(typeof atSyncRoomCardKind==='function') atSyncRoomCardKind(card, r);
   }
+  if(typeof atRefreshRoomCardNames==='function') atRefreshRoomCardNames();
   atAssignableRooms=reviewMesh().rooms.filter(r=>r.keep || r.habitable).map(r=>Object.assign({},r));
   reviewMesh().gainVolumes=atBuildGainVolumes(reviewMesh());
   if(typeof atCompleteRoomOpeningEdit==='function')atCompleteRoomOpeningEdit(r);

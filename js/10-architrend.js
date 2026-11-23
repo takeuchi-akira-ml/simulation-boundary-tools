@@ -1698,6 +1698,42 @@ function confirmApplyArchitrend(){
   runAll();
 }
 
+// Room cards are keyed by room name in the heat-source export. Keep each
+// 3DS room's own name (the PDF match and the habitable check read it) and
+// make only the card label unique: "1F トイレ" / "2F トイレ", then "(2)".
+// A label the user typed on the card is never rewritten.
+function atRefreshRoomCardNames(){
+  if(typeof document==='undefined'||!document.querySelectorAll)return;
+  const rooms=new Map(((typeof atMesh!=='undefined'&&atMesh&&atMesh.rooms)||[]).map(r=>[r.key,r]));
+  const norm=s=>String(s||'').normalize('NFKC').replace(/\s+/g,' ').trim();
+  const entries=[...document.querySelectorAll('.room-card')].map(card=>{
+    const el=card.querySelector('.roomName');if(!el)return null;
+    const r=rooms.get(card.dataset.atRoomKey),value=norm(el.value);
+    const auto=!!r&&(value===''||value===norm(r.name)||value===norm(card.dataset.autoRoomName));
+    return {card,el,r,auto,label:auto?norm(r.name)||'部屋':value};
+  }).filter(Boolean);
+  const counts=list=>list.reduce((m,e)=>m.set(e.label,(m.get(e.label)||0)+1),new Map());
+  let seen=counts(entries);
+  entries.forEach(e=>{
+    if(e.auto&&seen.get(e.label)>1&&!/^(?:\d+|R)\s*(?:F|階)/i.test(e.label))e.label=(e.r.floor||'?')+'F '+e.label;
+  });
+  seen=counts(entries);
+  const used=new Map();
+  entries.forEach(e=>{
+    if(!e.auto||seen.get(e.label)<2)return;
+    const n=(used.get(e.label)||0)+1;used.set(e.label,n);
+    if(n>1)e.label=e.label+' ('+n+')';
+  });
+  entries.forEach(e=>{
+    if(!e.auto)return;
+    if(e.el.value!==e.label)e.el.value=e.label;
+    e.card.dataset.autoRoomName=e.label;
+  });
+}
+function atRoomChoiceLabel(room){
+  const area=Number(room&&room.area);
+  return String(room&&room.name||'部屋')+'（'+(room&&room.floor?room.floor+'F':'階不明')+(area>0?'・'+area.toFixed(1)+'㎡':'')+'）';
+}
 function atRenameMeshRoom(key, name){
   name=String(name||'').trim();
   let meshRoom=null;
@@ -1716,6 +1752,7 @@ function atRenameMeshRoom(key, name){
     if(el) el.value=name;
     if(typeof atSyncRoomCardKind==='function') atSyncRoomCardKind(card, meshRoom||{habitable:isHabitableRoomName(name)});
   }
+  atRefreshRoomCardNames();
   if(typeof atMesh!=='undefined' && atMesh){
     if(typeof atPlanStairsForMesh==='function') atPlanStairsForMesh(atMesh);
     if(typeof atApplyRoomGainFlags==='function') atApplyRoomGainFlags(atMesh);
@@ -2026,6 +2063,7 @@ function applyArchitrendMeshRooms(result){
       candidateRoomKeys:[...new Set(meshWins.filter(mw=>atPdfWindowCandidates(mw,[w]).length).map(mw=>mw.roomKey).filter(Boolean))]
     });
   });
+  atRefreshRoomCardNames();
   renderUnassignedWindows();
   if(typeof atSyncMeshWindowsToRooms==='function') atSyncMeshWindowsToRooms();
   if(typeof atBuildGainVolumes==='function'){
@@ -2144,7 +2182,7 @@ function renderUnassignedWindows(){
   });
   atAssignableRooms.forEach((room,i)=>{
     if(existingKeys.has(room.key)) return;
-    roomChoices.push({key:room.key,value:'candidate:'+i,html:'<option value="candidate:'+i+'">'+escapeHtml(room.name)+
+    roomChoices.push({key:room.key,value:'candidate:'+i,html:'<option value="candidate:'+i+'">'+escapeHtml(atRoomChoiceLabel(room))+
       (room.habitable?'':' (非居室・選択時に自動作成)')+'</option>'});
   });
   const rows=atUnassignedWindows.map((w,i)=>{

@@ -1747,7 +1747,9 @@ function idfMeshAppendGainVolumes(usedMats, objects, rows, seq, shift){
     const shortName=nameJa+String(seq[nameJa]).padStart(2,'0');
     const named=idfMeshNameZ(shortName);
     objects.push(idfMeshNamedMesh(named.bytes, idfMeshShiftVerts(solid.verts, origin), solid.tris, pal.mat));
-    const roomName=idfMeshRoomNameForZone(vol.zone);
+    // Resolve by room key first: the card label may differ from the 3DS room
+    // name when same-named rooms are distinguished ("1F トイレ" / "2F トイレ").
+    const roomName=vol.roomKey ? idfMeshRoomNameForZone(vol.roomKey) : idfMeshRoomNameForZone(vol.zone);
     rows.push({
       tds:shortName,
       nameJa:nameJa,
