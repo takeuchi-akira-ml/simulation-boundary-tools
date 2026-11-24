@@ -110,9 +110,11 @@
     const previous=global.architrendWindowReadiness;
     global.architrendWindowReadiness=function(){const state=previous.apply(this,arguments),north=global.boundaryNorthReadiness();return north.ready?state:{...state,ready:false,codes:[...new Set([...(state.codes||[]),...north.codes])],message:north.message};};
   }
-  function applyNorth(automatic){
+  // force: the user explicitly accepts a unique full-set candidate held only for model/room review.
+  function heldOnlyForReview(plan){return finite(plan.proposedNorth)&&plan.codes.includes('NORTH_MODEL_ROOM_REVIEW_REQUIRED')&&!plan.codes.includes('NORTH_ROTATION_AMBIGUOUS');}
+  function applyNorth(automatic,force){
     const ctx=context(),plan=northPlan(ctx);
-    if(!ctx||!plan.ready||automatic&&!plan.autoEligible)return {...plan,applied:false};
+    if(!ctx||!(plan.ready||force&&!automatic&&heldOnlyForReview(plan))||automatic&&!plan.autoEligible)return {...plan,applied:false};
     if(sameAngle(typeof atNorthDeg==='function'?atNorthDeg():null,plan.proposedNorth))return {...plan,applied:false};
     if(typeof syncUnassignedFromDom==='function')syncUnassignedFromDom();
     const previous=atNorthDeg(),previousReview=ctx.mesh.northMatchReview;
@@ -246,6 +248,20 @@
     }
     return lastResult.state;
   };
+  // Plain-language reasons for a held north candidate; the codes come from northPlan.
+  function northReasons(ctx,plan){
+    const out=[],label=r=>r?(r.floor+'F '+(r.name||'名称なし')):'';
+    if(plan.codes.includes('NORTH_ROOM_FLOOR_CONFLICT')){
+      const rows=[];for(const w of ctx.windows){if(!w.roomKey)continue;const r=(ctx.mesh.rooms||[]).find(x=>x.key===w.roomKey);if(r&&csvFloor(r.floor)!==csvFloor(w.floor))rows.push(label(r)+' の窓（高さから '+(w.floor==='R'?'屋根階':w.floor+'F')+' と判定）');}
+      out.push('窓の高さから決めた階と、割り当てた部屋の階が違います：'+([...new Set(rows)].join('、')||'部屋と資料の階が一致しません')+'。天井より上の高窓などで起こります。窓の照合自体は全件で成立しています。');
+    }
+    if(plan.codes.includes('NORTH_ROOM_REFERENCE_CONFLICT'))out.push('存在しない部屋に割り当てられた窓があります。');
+    if(plan.codes.includes('NORTH_WINDOW_DIRECTION_PRESERVED'))out.push('手入力した窓の方位があります。北方向を変えるとその値とずれる可能性があります。');
+    if(plan.codes.includes('NORTH_WINDOW_DRAFT_PRESERVED'))out.push('未割当の窓に入力途中の部屋があります。');
+    if(plan.codes.includes('NORTH_MODEL_REVIEW_REQUIRED'))out.push('部屋・形状の確認が終わっていません。');
+    if(plan.codes.includes('NORTH_CONTROLS_UNAVAILABLE'))out.push('北方向の入力欄が読み込まれていません。');
+    return out;
+  }
   function render(){
     const anchor=document.getElementById('atWindowMatchSummary')||document.getElementById('atUnassignedBox');if(!anchor)return;
     let host=document.getElementById('atWindowRecheck');if(!host){host=document.createElement('div');host.id='atWindowRecheck';host.className='box';anchor.insertAdjacentElement('afterend',host);}
@@ -255,7 +271,7 @@
       '<p class="small" style="margin:0 0 8px">部屋への割当 '+state.counts.roomLinked+'/'+state.counts.model+' 枚。'+(warning?'階・大きさは合いますが、方位が一致しない窓が '+state.counts.orientationOnlyModel+' 枚あります。モデルと資料の北方向を確認してください。':'階・方位・大きさが対応する窓は、3DS上の位置から部屋へ割り当てられます。')+' 部屋や発熱設定を作り直さず、窓の空欄のη0・U値も補います。入力済みの値・選択中の割当先は保持します。</p>'+
       '<div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" id="atWindowNorthCheck">モデルの北方向を確認</button><button type="button" id="atWindowRecheckBtn">窓を照合して部屋へ自動割当</button></div><p id="atWindowRecheckResult" class="small" role="status" style="margin:8px 0 0"></p>';
     const north=document.getElementById('atNorthDeg'),button=host.querySelector('#atWindowNorthCheck');button.hidden=!north;
-    button.onclick=()=>{const input=document.getElementById('atNorthDeg');if(!input)return;for(let node=input.parentElement;node;node=node.parentElement)if(node.tagName==='DETAILS')node.open=true;input.scrollIntoView({block:'center'});input.focus({preventScroll:true});input.select();};
+    button.onclick=()=>{const input=document.getElementById('atNorthDeg');if(!input)return;if(typeof global.boundaryJourneyReveal==='function')global.boundaryJourneyReveal(input);for(let node=input.parentElement;node;node=node.parentElement)if(node.tagName==='DETAILS')node.open=true;input.scrollIntoView({block:'center'});input.focus({preventScroll:true});input.select();};
     host.querySelector('#atWindowRecheckBtn').onclick=global.boundaryRecheckWindows;
     for(const choice of orientationChoices(ctx)){
       const source=ctx.source.windows[choice.si],button=document.createElement('button');button.type='button';
@@ -274,9 +290,20 @@
       plan.ready&&plan.status==='aligned'?'現在の北方向で、窓全件の厳密な照合が成立しています。':
       plan.autoEligible?'窓全件が一対一で一致する北方向を確認しました。未編集の北方向へ自動反映します。':
       plan.codes.includes('NORTH_ROTATION_AMBIGUOUS')?(northConfirmed()?'図面で確認した北方向を保持しています。窓配置だけでは北方向の候補を一つに絞れません。':'複数の北方向で同じ窓配置が成立します。図面の北矢印を確認し、モデルの北方向を指定してください。'):
+      heldOnlyForReview(plan)&&sameAngle(typeof atNorthDeg==='function'?atNorthDeg():null,plan.proposedNorth)?'北方向を、窓全件が一致する '+angle+' に合わせています。':
       plan.codes.includes('NORTH_MODEL_ROOM_REVIEW_REQUIRED')?'部屋・階・手入力の方位に確認が必要です。入力済みの設定を保持し、北方向の自動変更を保留しています。':
       '窓の向き・大きさだけでは北方向を一意に判断できません。図面の北矢印か、確認した北方向を入力してください。';
     host.appendChild(note);
+    const current=typeof atNorthDeg==='function'?atNorthDeg():null;
+    if(finite(current)){const now=document.createElement('p');now.id='atNorthCurrent';now.className='small';now.textContent='現在のモデルの北方向：'+Number(current.toFixed(2))+'°（平面図の上を0°、時計回り）';host.insertBefore(now,note);}
+    if(!plan.ready&&heldOnlyForReview(plan)&&!sameAngle(current,plan.proposedNorth)){
+      const reasons=northReasons(ctx,plan);
+      if(reasons.length){const list=document.createElement('ul');list.id='atNorthHoldReasons';list.className='small';reasons.forEach(text=>{const li=document.createElement('li');li.textContent=text;list.appendChild(li);});host.appendChild(list);}
+      const use=document.createElement('button');use.id='atNorthMatchUse';use.type='button';use.className='journey-primary';
+      use.textContent='窓 '+plan.counts.matched+' 枚すべてが一致する '+angle+' を北方向に使う';
+      use.onclick=()=>{const result=applyNorth(false,true);if(!result.applied)alert('北方向を変更できませんでした（'+(result.codes||[]).join(', ')+'）。');render();};
+      host.appendChild(use);
+    }
     if(plan.ready&&plan.status==='preserved'&&!sameAngle(typeof atNorthDeg==='function'?atNorthDeg():null,plan.proposedNorth)){
       const apply=document.createElement('button');apply.id='atNorthMatchApply';apply.type='button';apply.textContent='候補の '+angle+' を確認して使う';apply.onclick=()=>applyNorth(false);host.appendChild(apply);
     }

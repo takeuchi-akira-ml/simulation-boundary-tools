@@ -189,7 +189,7 @@
     $('journeyResume').hidden=!hasSaved;$('journeyResumeNote').textContent=hasSaved?'保存済みの入力・割当を引き継いで再開できます。':'';
     $('journeyStart').textContent=(coupled()?'EP → CFD':{manual:'手動入力',architrend:'アーキトレンド',energyplus:'計算済みEPデータ'}[appMode])+'ではじめる →';
     $('journeyModeChoices').hidden=coupled();
-    roomEmpty.hidden=appMode==='architrend'?!!(typeof atMesh!=='undefined'&&atMesh?.rooms?.length):!!(typeof epParse!=='undefined'&&epParse);
+    manual.hidden=appMode!=='manual';roomEmpty.hidden=appMode==='architrend'?!!(typeof atMesh!=='undefined'&&atMesh?.rooms?.length):!!(typeof epParse!=='undefined'&&epParse);
     otherOverview.hidden=!coupled()&&appMode==='architrend';
     if(!otherOverview.hidden){const html='<h2>各工程を開いて、入力と条件を確認</h2><p>画面を開くだけでは、反映や完了にはなりません。FDでの反映・解析開始はFD側で確認します。</p><ul>'+list.map(s=>'<li><div><b>'+s.title+'</b><span data-journey-state="'+states.get(s.key).state+'">'+states.get(s.key).label+'</span></div><button type="button" data-journey-go="'+s.key+'">設定を開く →</button></li>').join('')+'</ul>';if(otherOverview.innerHTML!==html)otherOverview.innerHTML=html;}
   }
