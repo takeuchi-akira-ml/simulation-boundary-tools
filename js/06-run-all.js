@@ -527,7 +527,11 @@ function runAll(){
 
   const ua=numOrNull('uaVal'), envA=numOrNull('envArea');
   const ventMode = document.getElementById('ventMode').value;
+  // ARCHITREND: balance the outlet against the heat the CFD panels actually
+  // receive (SAT for walls and roofs), not UA × A × (outdoor − target).
+  const panelLoad=(typeof sslEnvelopeLoad==='function'&&(taReady||useEpSat))?sslEnvelopeLoad(numOrNull('targetT')):null;
   const ac=calculateAcLoadSupply({ua,envelopeArea:envA,outdoorTemperature:oatNow,
+    envelopeLoad:panelLoad&&panelLoad.ready?panelLoad.total:undefined,
     targetTemperature:numOrNull('targetT'),weatherReady:taReady||useEpSat,ventMode,
     ach:numOrNull('ach'),volume:numOrNull('roomVol'),heatRecoveryPercent:numOrNull('hxRate'),
     internalSensible:grand.totalSens,internalLatent:grand.totalLat,count:acCount,totalFlow:vTotal,maxCapacityKw:numOrNull('acMax')});
@@ -543,7 +547,12 @@ function runAll(){
     '<div class="stat"><div class="lbl">内部発熱の発湿</div><div class="val">'+grand.totalMoist.toFixed(0)+' g/h</div></div>'+
     '<div class="stat hl"><div class="lbl">必要冷房処理熱量（顕熱）</div><div class="val">'+watts(qReq)+'</div></div>'+
     '<div style="grid-column:1/-1; padding:12px; background:#f4f8f5; border:1px solid #c7d8cd;">'+
-      '<b>計算に使った値</b>'+detailLine('外皮',shown(ua)+' W/m²K × '+shown(envA)+' m² × ('+shown(ac.values.outdoorTemperature)+' − '+shown(ac.values.targetTemperature)+') K',qEnv)+
+      '<b>計算に使った値</b>'+(ac.envelopeMethod==='panels'
+        ? detailLine('外皮','CFDに渡す外壁・屋根・窓・扉・持ち出し床・基礎の各面の U × 面積 ×（その面の外気温またはSAT − '+shown(ac.values.targetTemperature)+'）の合計（'+panelLoad.faces+' 面・'+panelLoad.area.toFixed(1)+' m²）',qEnv)+
+          '<p class="small" style="margin:0 0 6px;">'+panelLoad.rows.slice().sort((a,b)=>b.q-a.q).map(r=>escapeHtml(r.label)+'：U '+r.u+' × '+r.area.toFixed(1)+' m² ×（'+r.t.toFixed(2)+' − '+shown(ac.values.targetTemperature)+'）= '+r.q.toFixed(0)+' W').join(' ／ ')+
+          (Number.isFinite(ua)&&Number.isFinite(envA)&&Number.isFinite(ac.values.outdoorTemperature)&&Number.isFinite(ac.values.targetTemperature)?' ／ 参考：UA × 外皮面積 ×（外気温 − 目標室温）= '+(ua*envA*(ac.values.outdoorTemperature-ac.values.targetTemperature)).toFixed(0)+' W（日射を含まない）':'')+'</p>'
+        : detailLine('外皮',shown(ua)+' W/m²K × '+shown(envA)+' m² × ('+shown(ac.values.outdoorTemperature)+' − '+shown(ac.values.targetTemperature)+') K',qEnv)+
+          (panelLoad&&!panelLoad.ready&&panelLoad.missing.length?'<p class="small" style="margin:0 0 6px;">CFDに渡す面の値がそろっていないため、UA × 外皮面積で概算しています（未設定：'+escapeHtml(panelLoad.missing.join('、'))+'）。</p>':''))+
       (ventMode==='none'?'<p>換気負荷は除外しています。</p>':detailLine('換気','0.333 W/(m³/h・K) × '+shown(ac.values.ach)+' 回/h × '+shown(ac.values.volume)+' m³ × 温度差'+(ventMode==='first'?' × (1 − '+shown(ac.values.heatRecoveryPercent)+' / 100)':''),qVent))+
       detailLine('部屋の顕熱','窓からの日射 + 人体 + 機器・照明 + 追加発熱',qInt)+
       '<p class="small">吹出温度は顕熱の収支による参考値です。発湿の潜熱 '+grand.totalLat.toFixed(0)+' W は別に集計しています。機器能力の選定には除湿・外気の湿度条件も必要です。</p></div>';

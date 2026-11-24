@@ -4,11 +4,17 @@ let acCalculationState=null;
 function calculateAcLoadSupply(input){
   const number=v=>v===null||v===undefined||String(v).trim()===''?null:Number.isFinite(Number(v))?Number(v):null;
   const values={};for(const k of ['ua','envelopeArea','outdoorTemperature','targetTemperature','ach','volume','heatRecoveryPercent','internalSensible','internalLatent','count','totalFlow','maxCapacityKw'])values[k]=number(input[k]);
+  // When the exported panels are known, the envelope term is their own sum of
+  // U × area × (panel outside temperature − target), so the outlet temperature
+  // balances the same heat the CFD receives. UA × A × ΔT stays the fallback.
+  const panelEnvelope=Number.isFinite(input.envelopeLoad)?input.envelopeLoad:null;
   const errors=[],warnings=[];
   const add=(code,message)=>errors.push({code,message});
-  if(!(values.ua>0))add('UA_MISSING','UA値を入力してください。');
-  else if(values.ua>5)add('UA_REVIEW','UA値が5 W/m²Kを超えています。熱損失や面積を読み込んでいないか、資料のUA値を確認してください。');
-  if(!(values.envelopeArea>0))add('ENVELOPE_AREA_MISSING','外皮面積を入力してください。');
+  if(panelEnvelope===null){
+    if(!(values.ua>0))add('UA_MISSING','UA値を入力してください。');
+    else if(values.ua>5)add('UA_REVIEW','UA値が5 W/m²Kを超えています。熱損失や面積を読み込んでいないか、資料のUA値を確認してください。');
+    if(!(values.envelopeArea>0))add('ENVELOPE_AREA_MISSING','外皮面積を入力してください。');
+  }
   if(input.weatherReady===false||values.outdoorTemperature===null||values.outdoorTemperature< -273.15)add('WEATHER_MISSING','日時・気象の最高気温、最低気温、ピーク時刻を設定してください。');
   if(values.targetTemperature===null||values.targetTemperature< -273.15)add('TARGET_MISSING','目標室温を入力してください。');
   if(values.internalSensible===null)add('INTERNAL_MISSING','部屋の顕熱負荷を確認してください。');
@@ -20,7 +26,7 @@ function calculateAcLoadSupply(input){
   }
   const loadReady=!errors.length,delta=loadReady?values.outdoorTemperature-values.targetTemperature:null;
   const factor=input.ventMode==='first'?1-values.heatRecoveryPercent/100:1;
-  const envelope=loadReady?values.ua*values.envelopeArea*delta:null;
+  const envelope=loadReady?(panelEnvelope!==null?panelEnvelope:values.ua*values.envelopeArea*delta):null;
   const ventilation=loadReady?(ventilated?(1.2*1000/3600)*values.ach*values.volume*delta*factor:0):null;
   const total=loadReady?envelope+ventilation+values.internalSensible:null,cooling=total===null?null:Math.max(0,total);
   if(values.count===null||!Number.isInteger(values.count)||values.count<=0)add('AC_NOT_PLACED','エアコン未配置です。配置または台数を設定してください。');
@@ -30,7 +36,7 @@ function calculateAcLoadSupply(input){
   const calculatedSupply=canDivide?values.targetTemperature-temperatureDifference:null;
   if(calculatedSupply!==null&&(!Number.isFinite(calculatedSupply)||calculatedSupply<5))add('SUPPLY_TOO_LOW','この負荷と風量では吹出温度が5℃未満になります。負荷の読取値・風量・台数を確認してください。温度のコピーとエアコン条件の出力を止めています。');
   if(loadReady&&values.maxCapacityKw>0&&values.count>0&&cooling>values.maxCapacityKw*1000*values.count)warnings.push({code:'CAPACITY_INSUFFICIENT',message:'最大冷房能力を超えています。機器能力・台数を確認してください。'});
-  return {values,errors,warnings,loadReady,ready:!errors.length,envelope,ventilation,internal:values.internalSensible,latent:values.internalLatent,total,cooling,temperatureDifference,supplyTemperature:!errors.length?calculatedSupply:null,perUnit:canDivide?cooling/values.count:null,noCooling:loadReady&&total<=0,ventilationFactor:factor};
+  return {values,errors,warnings,loadReady,ready:!errors.length,envelope,envelopeMethod:panelEnvelope!==null?'panels':'ua',ventilation,internal:values.internalSensible,latent:values.internalLatent,total,cooling,temperatureDifference,supplyTemperature:!errors.length?calculatedSupply:null,perUnit:canDivide?cooling/values.count:null,noCooling:loadReady&&total<=0,ventilationFactor:factor};
 }
 function boundaryAcCalculationStatus(){return acCalculationState;}
 

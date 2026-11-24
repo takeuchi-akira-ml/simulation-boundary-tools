@@ -711,6 +711,47 @@ function sslCategoryByKey(key){
   }
   return SSL_CATEGORIES.find(c=>c.key===key)||null;
 }
+// Heat the CFD receives through the exported envelope panels, evaluated at the
+// target room temperature: sum of U × area × (panel outside temperature −
+// target). Each face uses the same category, U and outside temperature (SAT for
+// walls and roofs) that objParam.csv sends for it, and its 3DS area. Interior
+// panels (1F floor, partitions) only move heat inside the domain and are not
+// counted. Returns null outside ARCHITREND mode or when any panel lacks a value.
+function sslEnvelopeLoad(targetT){
+  if(typeof appMode==='undefined'||appMode!=='architrend'||typeof atMesh==='undefined'||!atMesh||!Number.isFinite(targetT))return null;
+  const winU=new Map();
+  if(typeof architrendWindowUState==='function'){
+    try{architrendWindowUState().linked.forEach(w=>{if(w.u>0)winU.set(String(w.face.atFaceId),w.u);});}catch(e){}
+  }
+  const globalWinU=Number((typeof document!=='undefined'&&document.getElementById('uWin')||{}).value);
+  const sink=[],groups=new Map(),missing=new Set();
+  let faces=0;
+  (atMesh.meshFaces||[]).forEach(f=>{
+    if(!f||f.atReplacedByPart)return;
+    const palette=typeof boundaryThermalPalette==='function'?boundaryThermalPalette(f):null;
+    const key=palette&&palette.sslKey&&palette.sslKey!=='window'?palette.sslKey:f.sslKey;
+    const cat=key?sslCategoryByKey(key):null;if(!cat||!cat.params)return;
+    const kind=String((cat.params.find(p=>p.id===54)||{}).fixed||'');
+    if(kind.indexOf('外気温と')!==0)return;
+    const area=(Number(f.area)||0)/1e6;if(!(area>0))return;
+    const tParam=cat.params.find(p=>p.id===57);
+    const t=tParam?Number(sslResolveParam(tParam,sink,cat.label,'',sink)):NaN;
+    let u;
+    if(f.sslKey==='window'&&!(palette&&palette.sslKey&&palette.sslKey!=='window')){
+      u=winU.get(String(f.atFaceId));if(!(u>0))u=globalWinU>0?globalWinU:NaN;
+    }else{
+      const uParam=cat.params.find(p=>p.id===58);
+      u=uParam?Number(sslResolveParam(uParam,sink,cat.label,'',sink)):NaN;
+    }
+    if(!Number.isFinite(t)||!(u>0)){missing.add(cat.label);return;}
+    const id=cat.label+'|'+u+'|'+t;
+    const g=groups.get(id)||{label:cat.label,u,t,area:0,q:0};
+    g.area+=area;g.q+=u*area*(t-targetT);groups.set(id,g);faces++;
+  });
+  const rows=[...groups.values()];
+  if(!rows.length||missing.size)return {ready:false,total:null,rows,missing:[...missing],faces};
+  return {ready:true,total:rows.reduce((s,r)=>s+r.q,0),area:rows.reduce((s,r)=>s+r.area,0),rows,missing:[],faces};
+}
 var _sslEnsuring=false;
 function sslEnsureCalcs(){
   if(_sslEnsuring) return;
