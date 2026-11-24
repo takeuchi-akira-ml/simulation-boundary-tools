@@ -896,6 +896,13 @@
     <div><label>風量/台 (㎥/h) ※編集可</label><input type="number" id="flowPerUnit" value="608" step="1"></div>
     <div style="align-self:end;" class="small" id="flowInfo"></div>
   </div>
+  <h3>FlowDesignerでのエアコンの与え方</h3>
+  <div class="row4">
+    <div><label for="acMode">与え方</label><select id="acMode"><option value="temp">吹出温度を固定（流量＋吹出温度）</option><option value="capacity">能力を固定（空調機器の設定・一定能力）</option></select></div>
+    <div><label for="acShf">顕熱比 %（能力を固定するときだけ。空欄なら使わない）</label><input type="number" id="acShf" min="1" max="100" step="1" placeholder="空欄"></div>
+    <div style="align-self:end;grid-column:span 2;" class="small" id="acModeInfo"></div>
+  </div>
+  <p class="small" style="margin:-4px 0 10px;">吹出温度を固定：吹出口に流量と吹出温度を設定します。CFDで取り除かれる熱は、吸込付近の温度で変わります。能力を固定：エアコンのFDDに、吹出口と吸込口のリンクと一定能力（W）を書き込みます。下の必要処理熱量を、各台の風量の割合で分けて能力にします。熱収支は設定した能力のとおりになり、吹出温度はCFDの結果として決まります。</p>
   <section class="setting-assumptions" data-assumptions="ac" aria-label="現在使っているエアコン計算の仮定"></section>
   <details class="setting-details" id="acAdvanced" data-basic-detail="ac">
     <summary>詳細設定：機器能力の確認・計算の前提</summary>
@@ -1209,10 +1216,10 @@
 <script src="js/03-utils.js?v=aa18c64f959f"></script>
 <script src="js/24-action-feedback.js?v=cbcb990cf664"></script>
 <script src="js/04-rooms.js?v=ed1d771e4ccc"></script>
-<script src="js/05-ac.js?v=20261124c"></script>
+<script src="js/05-ac.js?v=20261124d"></script>
 <script src="js/15-sat-etd.js?v=5db5e6e6e63c"></script>
 <script src="js/02-solar-data.js?v=985f034c4f63"></script>
-<script src="js/06-run-all.js?v=20261124c"></script>
+<script src="js/06-run-all.js?v=20261124d"></script>
 <script src="js/07-external-api.js?v=5752034be3e2"></script>
 <script src="js/08-presets.js?v=c787542034f1"></script>
 <script src="js/09-state.js?v=e12cc6d58f94"></script>
@@ -1225,7 +1232,7 @@
 <script src="js/10-architrend.js?v=20261123a"></script>
 <script src="js/24-at-xlsx.js?v=e58e8810362b"></script>
 <script src="js/12-energyplus.js?v=79ebe9ef243b"></script>
-<script src="js/13-ssl-export.js?v=20261124c"></script>
+<script src="js/13-ssl-export.js?v=20261124d"></script>
 <script src="js/14-idf-mesh.js?v=20261124b"></script>
 <script src="js/16-at-3ds.js?v=6237ab8872bf"></script>
 <script src="js/17-at-rooms.js?v=20261123a"></script>
@@ -1242,7 +1249,7 @@
 <script src="js/24-at-window-recheck.js?v=7149ad848bf0"></script>
 <script src="js/19-at-fdd-templates.js?v=5bf025315177"></script>
 <script src="js/20-at-parts.js?v=d77a17d56e04"></script>
-<script src="js/21-at-ac-fdd.js?v=b2ec8d12e68d"></script>
+<script src="js/21-at-ac-fdd.js?v=20261124e"></script>
 <script src="js/22-ep-viewer.js?v=6679e3fd1861"></script>
 <script src="js/24-solar.js?v=7452585a2ad8"></script>
 <script src="js/11-init.js?v=4d79509b7a14"></script>

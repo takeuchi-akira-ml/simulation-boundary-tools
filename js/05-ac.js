@@ -1,6 +1,11 @@
 // Sensible cooling balance. m³/h is converted to W/K once, here.
 // Missing inputs stay missing; an impossible outlet is never an export value.
 let acCalculationState=null;
+// FD air-conditioner mode. 'temp': outlet flow + temperature (objParam / FDD).
+// 'capacity': FDD carries an AmFlowLinkPlug linking outlet and inlet with a
+// constant cooling capacity; the outlet temperature is then a CFD result.
+let acCapacityState=null;
+function boundaryAcCapacityState(){return acCapacityState;}
 function calculateAcLoadSupply(input){
   const number=v=>v===null||v===undefined||String(v).trim()===''?null:Number.isFinite(Number(v))?Number(v):null;
   const values={};for(const k of ['ua','envelopeArea','outdoorTemperature','targetTemperature','ach','volume','heatRecoveryPercent','internalSensible','internalLatent','count','totalFlow','maxCapacityKw'])values[k]=number(input[k]);

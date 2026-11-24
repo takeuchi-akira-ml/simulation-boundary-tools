@@ -559,11 +559,27 @@ function runAll(){
 
   const qPerUnit=ac.perUnit,ts=ac.supplyTemperature,dts=ac.temperatureDifference;
   const tsText=ac.ready?ts.toFixed(2):'算定保留';
+  // Capacity mode: split the sensible load by each unit's flow (equal ΔT), and
+  // divide by the sensible heat ratio when part of the capacity dehumidifies.
+  const acModeEl=document.getElementById('acMode');
+  const acMode=acModeEl&&acModeEl.value==='capacity'?'capacity':'temp';
+  const shfIn=numOrNull('acShf'),acShf=shfIn!==null&&shfIn>0&&shfIn<=100?shfIn:null;
+  const unitFlows=usingPlaced?acSummary.flows.map(Number):Array.from({length:acCount},()=>flowPer);
+  const flowSum=unitFlows.reduce((s,f)=>s+(Number(f)||0),0);
+  const capacities=ac.ready&&flowSum>0?unitFlows.map(f=>qReq*(Number(f)||0)/flowSum/(acShf?acShf/100:1)):[];
+  acCapacityState={mode:acMode,shf:acShf,flows:unitFlows,capacities,sensible:qReq,ready:ac.ready&&capacities.length>0&&capacities.every(c=>Number.isFinite(c)&&c>=0)};
+  const acModeInfo=document.getElementById('acModeInfo');
+  if(acModeInfo){
+    acModeInfo.textContent=acMode!=='capacity'?'objParam.csv とエアコンFDDに、吹出温度 '+tsText+' ℃・湿度95%を書きます。':
+      !acCapacityState.ready?'能力は、必要処理熱量と風量が決まってから計算します。':
+      'エアコンFDDに書く能力：'+capacities.map((c,i)=>'AC'+String(i+1).padStart(3,'0')+' '+c.toFixed(0)+' W').join('、')+
+      (acShf?'（顕熱比 '+acShf+'%。顕熱 '+qReq.toFixed(0)+' W を取り除く能力）':'（顕熱比は使わない）')+'。吹出温度はFDの結果として決まります。';
+  }
   document.getElementById('supplyStats').innerHTML =
     '<div class="stat"><div class="lbl">総風量 ('+acCount+'台)</div><div class="val">'+vTotal.toFixed(0)+' ㎥/h</div></div>'+
     '<div class="stat"><div class="lbl">1台あたり処理熱量（顕熱）</div><div class="val">'+watts(qPerUnit)+'</div></div>'+
     '<div class="stat"><div class="lbl">必要温度差 ΔT</div><div class="val">'+(ac.ready?dts.toFixed(2)+' K':'算定保留')+'</div></div>'+
-    '<div class="stat hl"><div class="lbl">吹出温度 (CFD入力・全台共通)</div><div class="val">'+tsText+(ac.ready?' ℃ <button class="copy-btn" data-copy="'+tsText+'">コピー</button>':'')+'</div></div>'+
+    '<div class="stat hl"><div class="lbl">'+(acMode==='capacity'?'吹出温度（参考：能力を固定するとFDの結果で決まる）':'吹出温度 (CFD入力・全台共通)')+'</div><div class="val">'+tsText+(ac.ready?' ℃ <button class="copy-btn" data-copy="'+tsText+'">コピー</button>':'')+'</div></div>'+
     '<div class="stat hl"><div class="lbl">吹出湿度（仮定値・除湿計算なし）</div><div class="val">'+(ac.ready?'95 %RH <button class="copy-btn" data-copy="95">コピー</button>':'温度の確認後に表示')+'</div></div>'+
     '<div class="stat"><div class="lbl">吸込温度 (=目標室温)</div><div class="val">'+targetT.toFixed(1)+' ℃</div></div>';
 
@@ -590,6 +606,10 @@ function runAll(){
     tr('3','エアコン (吹出)','吹出温度 [℃]', tsText);
     tr('3','エアコン (吹出)','吹出湿度 [%RH] (業界慣行で95%RH固定)', '95');
     tr('3','エアコン (吸込)','吸込温度 [℃] (=目標室温)', targetT.toFixed(1));
+    if(acMode==='capacity'&&acCapacityState.ready){
+      capacities.forEach((c,i)=>tr('3','エアコン'+(i+1)+' (空調機器の設定・一定能力)','冷房能力 [W]', c.toFixed(0)));
+      tr('3','エアコン (空調機器の設定・一定能力)','顕熱比 [%]', acShf?String(acShf):'使わない');
+    }
   }
 
   // ================= Step 4 =================

@@ -118,6 +118,13 @@ function atFddBakeBlock(block, anchor, item, shift, flow, temp, names, parentMov
   const rawHead = block.slice(0, headEnd);
   const ownMove = atFddMatrices(rawHead).move;
   const head = atFddBakeHead(rawHead, anchor, item, shift, flow, temp, parentMove);
+  // Name the outermost model (the unit's group) before its children consume
+  // the label; otherwise the first child, the inlet, was renamed "AC001".
+  let named = head;
+  if (names && names.outer && head.indexOf('<model>') === 0){
+    named = head.replace(/<name>[^<]*<\/name>/, '<name>' + names.outer + '</name>');
+    names.outer = '';
+  }
   let children = '';
   let i = childAt;
   while (i >= 0 && i < block.length){
@@ -127,11 +134,6 @@ function atFddBakeBlock(block, anchor, item, shift, flow, temp, names, parentMov
     const next = block.indexOf('<model>', end);
     if (next < 0 || next >= block.lastIndexOf('</model>')) break;
     i = next;
-  }
-  let named = head;
-  if (names && names.outer && head.indexOf('<model>') === 0){
-    named = head.replace(/<name>[^<]*<\/name>/, '<name>' + names.outer + '</name>');
-    names.outer = '';
   }
   return named + children + '</model>';
 }
@@ -154,6 +156,72 @@ function atFddSupplyTemp(){
     if (Number.isFinite(n)&&n>=5) return n;
   }
   return null;
+}
+
+// Object ids of the inlets and outlets inside one baked unit. A model's own
+// <id> and <objectid> come before its first child <model>.
+function atFddPortIds(model){
+  const ports = {inlets: [], outlets: []};
+  model.split('<model>').slice(1).forEach(function(seg){
+    const id = (seg.match(/<id>(\d+)<\/id>/) || [])[1];
+    const type = (seg.match(/<objectid>([^<]*)<\/objectid>/) || [])[1];
+    if (!id) return;
+    if (type === 'INLET') ports.inlets.push(id);
+    if (type === 'OUTLET') ports.outlets.push(id);
+  });
+  return ports;
+}
+
+function atFddXmlText(s){
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+}
+
+// The same AmFlowLinkPlug block FlowDesigner's own library units carry
+// (for example 4C_冷房_2.8kw.fdd): link the outlets to the inlets and apply a
+// constant cooling capacity (pattern 4, ability type 0 = cooling).
+function atFddLinkPlug(linkName, ports, capacityW, shf){
+  const n = atFddNum, zero = n(0);
+  const useShf = Number.isFinite(shf) && shf > 0 && shf < 100;
+  const obj = list => list.map(id => '          <object>' + id + '</object>').join('\n');
+  const name = atFddXmlText(linkName);
+  return [
+    '    <data>',
+    '      <name>AmFlowLinkPlug</name>',
+    '      <usesys>true</usesys>',
+    '      <linkdata>',
+    '        <use>true</use>',
+    '        <usebefore>false</usebefore>',
+    '        <linkname>' + name + '</linkname>',
+    '        <uselink>true</uselink>',
+    '        <usesysvol>false</usesysvol>',
+    '        <outlets>', obj(ports.outlets), '        </outlets>',
+    '        <inlets>', obj(ports.inlets), '        </inlets>',
+    '        <sensors></sensors>',
+    '        <acdata>' + name + '</acdata>',
+    '        <temperature>' + zero + '</temperature>',
+    '        <tempUnitCapacity>' + zero + '</tempUnitCapacity>',
+    '        <tempFlowRate>' + zero + '</tempFlowRate>',
+    '        <outTemp>' + zero + '</outTemp>',
+    '        <sensorx>' + zero + '</sensorx>',
+    '        <sensory>' + zero + '</sensory>',
+    '        <sensorz>' + zero + '</sensorz>',
+    '        <filter>' + n(-1) + '</filter>',
+    '        <sysvol>' + zero + '</sysvol>',
+    '      </linkdata>',
+    '      <acdata>',
+    '        <acname>' + name + '</acname>',
+    '        <patternidx>4</patternidx>',
+    '        <datalist></datalist>',
+    '        <heatcoeff>' + zero + '</heatcoeff>',
+    '        <sensoridx>0</sensoridx>',
+    '        <weightcoeff>' + zero + '</weightcoeff>',
+    '        <abilityvalue>' + n(capacityW) + '</abilityvalue>',
+    '        <abilitytype>0</abilitytype>',
+    '        <useshf>' + (useShf ? 'true' : 'false') + '</useshf>',
+    '        <shfratio>' + n(useShf ? shf : 100) + '</shfratio>',
+    '      </acdata>',
+    '    </data>'
+  ].join('\n');
 }
 
 function exportAtAcFdd(){
@@ -179,6 +247,47 @@ function exportAtAcFdd(){
   if (temp == null){
     const status=typeof boundaryAcCalculationStatus==='function'?boundaryAcCalculationStatus():null;
     if (info) info.textContent = status?.errors?.length?status.errors.map(error=>error.message).join(' '):'吹出温度がまだ計算できません。気象・室温・負荷を入れてから書き出してください。';
+    return;
+  }
+  const stampOf = () => (typeof atMesh !== 'undefined' && atMesh && atMesh.stamp) ? String(atMesh.stamp).replace(/\.[^.]+$/, '') : 'cfd';
+  const capacityState = typeof boundaryAcCapacityState === 'function' ? boundaryAcCapacityState() : null;
+  if (capacityState && capacityState.mode === 'capacity'){
+    if (!capacityState.ready || !(capacityState.sensible >= 0)){
+      if (info) info.textContent = '能力がまだ計算できません。気象・室温・負荷・風量を入れてから書き出してください。';
+      return;
+    }
+    // One FDD per unit, as FlowDesigner's own linked units are: each file holds
+    // a single link that refers to that unit's own inlet and outlet ids.
+    const flows = units.map(item => atPartAcTableFlow(atPartAcDir(item), vol));
+    const flowSum = flows.reduce((s, f) => s + (Number(f) || 0), 0);
+    const shf = capacityState.shf;
+    const stamp = stampOf();
+    const capJobs = units.map(function(item, index){
+      const dir = atPartAcDir(item);
+      const label = 'AC' + String(index + 1).padStart(3, '0');
+      const capacity = flowSum > 0 ? capacityState.sensible * flows[index] / flowSum / (shf ? shf / 100 : 1) : NaN;
+      return atPartXmlSource(AT_AC_BUNDLE[dir], AT_AC_FILES[dir]).then(function(xml){
+        if (!Number.isFinite(capacity) || capacity < 0) throw new Error('能力を計算できません。風量と必要処理熱量を確認してください。');
+        const baked = atFddBakeXml(xml, item, shift, flows[index], temp, label);
+        const ports = atFddPortIds(baked.model);
+        if (!ports.inlets.length || !ports.outlets.length) throw new Error('エアコンFDDに吹出口・吸込口が見つかりません。');
+        const linkName = stamp + ' ' + label + ' 冷房' + Math.round(capacity) + 'W' + (shf ? '/SHF' + shf + '%' : '');
+        const tail = baked.tail.indexOf('</plugdata>') >= 0
+          ? baked.tail.replace('</plugdata>', atFddLinkPlug(linkName, ports, capacity, shf) + '\n  </plugdata>')
+          : baked.tail;
+        const head = baked.head.replace(/<title>[^<]*<\/title>/, '<title>' + atFddXmlText(label) + '（空調機器の設定・一定能力）</title>');
+        return {name: stamp + '_' + label.toLowerCase() + '.fdd', doc: head + baked.model + tail, label, capacity};
+      });
+    });
+    Promise.all(capJobs).then(function(files){
+      files.forEach(function(f, i){
+        setTimeout(function(){ idfMeshDownloadBlob(new Blob([f.doc], {type: 'application/xml'}), f.name); }, i * 400);
+      });
+      if (info) info.textContent = 'エアコン ' + files.length + ' 台を、1台ずつ ' + files.map(f => f.name).join('、') + ' に書き出しました（空調機器の設定：吹出口と吸込口のリンク・一定能力 ' +
+        files.map(f => f.label + ' ' + Math.round(f.capacity) + ' W').join('、') + (shf ? '・顕熱比 ' + shf + '%' : '') + '）。家の3DSと同じ原点です。FlowDesigner で読み込んだあと、【解析】→【空調機器の設定】でリンクと能力が入っているか確認してください。吹出温度はFDの結果で決まります。';
+    }).catch(function(err){
+      if (info) info.textContent = err.message || String(err);
+    });
     return;
   }
   const jobs = units.map(function(item, index){

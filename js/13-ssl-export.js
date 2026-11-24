@@ -854,7 +854,10 @@ function buildObjParam(){
       if(typeof SSL_PRIORITY_PARAM_ID==='number' && SSL_PRIORITY_PARAM_ID && pri!=null){
         params.push({id:SSL_PRIORITY_PARAM_ID, label:'優先度', fixed:String(pri)});
       }
-      resolvedCache[key]=params.filter(p=>!(key==='window'&&p.id===63&&sslSplitWindowDummy())).map(p=>({id:p.id, val:sslResolveParam(p, warns, cat.label, cat.roomName, errors)}))
+      // With a linked, constant-capacity unit the outlet temperature and
+      // humidity are CFD results; do not overwrite them from objParam.csv.
+      const capacityMode=typeof boundaryAcCapacityState==='function'&&boundaryAcCapacityState()?.mode==='capacity';
+      resolvedCache[key]=params.filter(p=>!(key==='window'&&p.id===63&&sslSplitWindowDummy())&&!(key==='ac_supply'&&capacityMode&&(p.id===36||p.id===37))).map(p=>({id:p.id, val:sslResolveParam(p, warns, cat.label, cat.roomName, errors)}))
                                .filter(pv=>{
                                  if(cat.roomName && (pv.id===77 || pv.id===78)) return pv.val!=null && pv.val!=='';
                                  return pv.val!==null;
