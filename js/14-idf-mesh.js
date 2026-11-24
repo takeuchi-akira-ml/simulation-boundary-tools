@@ -566,6 +566,70 @@ function idfMeshIsRoofDuplicateAttic(face, roofPlanes){
   const planes=roofPlanes || idfMeshRoofPlanesMm();
   return planes.some(function(r){ return idfMeshSamePlane(plane, r, 5*Math.PI/180, 80); });
 }
+function idfMeshRingArea2(p){return p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a.x*b.y-b.x*a.y;},0)/2;}
+function idfMeshCleanRing(p){return p.filter((v,i)=>{const q=p[(i+p.length-1)%p.length];return Math.hypot(v.x-q.x,v.y-q.y)>1e-5;});}
+// Subtract a convex footprint triangle from a convex subject polygon, keeping
+// the disjoint outside pieces (each convex). Intersections interpolate z.
+function idfMeshSubtractTriangle(subject,triangle){
+  const area=idfMeshRingArea2,clean=idfMeshCleanRing;
+  let inside=subject;const outside=[],sign=Math.sign(area(triangle));
+  if(!sign)return [subject];
+  for(let i=0;i<3&&inside.length>=3;i++){
+    const a=triangle[i],b=triangle[(i+1)%3],len=Math.hypot(b.x-a.x,b.y-a.y),yes=[],no=[];
+    for(let j=0;j<inside.length;j++){
+      const p=inside[j],q=inside[(j+1)%inside.length];
+      const dp=sign*((b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x))/len,dq=sign*((b.x-a.x)*(q.y-a.y)-(b.y-a.y)*(q.x-a.x))/len;
+      const pin=dp>=-1e-6,qin=dq>=-1e-6;(pin?yes:no).push(p);
+      if(pin!==qin){const t=dp/(dp-dq),v={x:p.x+t*(q.x-p.x),y:p.y+t*(q.y-p.y),z:p.z+t*(q.z-p.z)};yes.push(v);no.push(v);}
+    }
+    const part=clean(no);if(part.length>=3&&Math.abs(area(part))>1)outside.push(part);inside=clean(yes);
+  }
+  return outside;
+}
+// Outdoor air inside the analysis box that no roof covers: re-entrant corners
+// of an L-shaped plan, a recessed entrance without an eave. The box is the
+// house's plan extent; everything outside the building footprint is filled
+// from the foundation bottom to the ridge. The footprint is every indoor room
+// on any storey plus every floor plate, so a storey or floor area that is not
+// yet a room is never filled.
+let idfMeshOutdoorCache=null;
+function idfMeshBuildOutdoorPrisms(zBase,zTop){
+  if(!Number.isFinite(zBase)||!Number.isFinite(zTop)||!(zTop-zBase>30))return [];
+  const src=cfdMeshSource();if(!src)return [];
+  const faces=src.faces||[];
+  let minx=Infinity,miny=Infinity,maxx=-Infinity,maxy=-Infinity;
+  faces.forEach(f=>idfMeshToMm(f).forEach(v=>{minx=Math.min(minx,v.x);miny=Math.min(miny,v.y);maxx=Math.max(maxx,v.x);maxy=Math.max(maxy,v.y);}));
+  if(!(maxx-minx>1&&maxy-miny>1))return [];
+  const rooms=src.kind==='at'?(typeof atMesh!=='undefined'?atMesh?.rooms:[]):src.kind==='ep'?(typeof epViewMesh!=='undefined'?epViewMesh?.rooms:[]):[];
+  const footprints=[];
+  (rooms||[]).forEach(r=>{
+    if(!(r.ring?.length>=3)||typeof atRoomIsOutdoor==='function'&&src.kind==='at'&&atRoomIsOutdoor(r))return;
+    let ring=r.ring.map(p=>({x:p.x*1000,y:p.y*1000,z:0}));if(idfMeshRingArea2(ring)<0)ring=ring.slice().reverse();
+    idfMeshEarClip2(ring).forEach(t=>footprints.push(t.map(i=>ring[i])));
+  });
+  faces.filter(f=>idfMeshIsFloor1(f)||f.sslKey==='floor_out'||f.cantilever||f.nameJa==='内床'||f.nameJa==='2F床').forEach(f=>{
+    const verts=idfMeshToMm(f).map(p=>({x:p.x,y:p.y,z:0}));
+    const tris=f.tris?.length?f.tris.map(t=>t.map(i=>verts[i])):idfMeshEarClip2(verts).map(t=>t.map(i=>verts[i]));
+    tris.forEach(t=>{if(t.length!==3||!t.every(Boolean))return;let p=t;const a=idfMeshRingArea2(p);if(Math.abs(a)<=1)return;if(a<0)p=p.slice().reverse();footprints.push(p);});
+  });
+  // Under a roof the eave fill (below) and the roof fill (above) already
+  // close the column; leave those areas out to avoid duplicate solids.
+  idfMeshRoofFacesMm().forEach(t=>{
+    if(t.length!==3)return;let p=t.map(v=>({x:v.x,y:v.y,z:0}));const a=idfMeshRingArea2(p);if(Math.abs(a)<=1)return;if(a<0)p=p.slice().reverse();footprints.push(p);
+  });
+  if(!footprints.length)return [];
+  const key=JSON.stringify([minx,miny,maxx,maxy,zBase,zTop,footprints.length,footprints.slice(0,50)]);
+  if(idfMeshOutdoorCache?.key===key)return idfMeshOutdoorCache.prisms;
+  let parts=[[{x:minx,y:miny,z:0},{x:maxx,y:miny,z:0},{x:maxx,y:maxy,z:0},{x:minx,y:maxy,z:0}]];
+  for(const footprint of footprints){parts=parts.flatMap(part=>idfMeshSubtractTriangle(part,footprint));if(!parts.length)break;}
+  const prisms=[];
+  // Slivers left between coincident footprint edges are numerical, not air.
+  parts.filter(p=>Math.abs(idfMeshRingArea2(p))>=1e4).forEach(p=>{
+    const mesh=idfMeshPrismMesh(p.map(v=>({x:v.x,y:v.y,z:zBase})),p.map(v=>({x:v.x,y:v.y,z:zTop})));
+    if(mesh){mesh.fillKind='outdoor-notch';prisms.push(mesh);}
+  });
+  idfMeshOutdoorCache={key,prisms};return prisms;
+}
 let idfMeshEaveCache=null;
 function idfMeshBuildEavePrisms(roofs,zBase){
   if(!Number.isFinite(zBase))return [];
@@ -575,27 +639,11 @@ function idfMeshBuildEavePrisms(roofs,zBase){
   if(!rings.length)rings=(src?.faces||[]).filter(f=>idfMeshIsFloor1(f)||f.sslKey==='floor_out'||f.nameJa==='内床'||f.nameJa==='2F床').map(f=>idfMeshToMm(f).map(p=>({...p,z:0})));
   if(!rings.length)return [];
   const key=JSON.stringify([roofs,rings,zBase]);if(idfMeshEaveCache?.key===key)return idfMeshEaveCache.prisms;
-  const area=p=>p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a.x*b.y-b.x*a.y;},0)/2;
-  const clean=p=>p.filter((v,i)=>{const q=p[(i+p.length-1)%p.length];return Math.hypot(v.x-q.x,v.y-q.y)>1e-5;});
+  const area=idfMeshRingArea2;
   const footprints=rings.flatMap(r=>{if(area(r)<0)r=r.slice().reverse();return idfMeshEarClip2(r).map(t=>t.map(i=>r[i]));});
   if(!footprints.length)return [];
-  // Subtract a convex footprint triangle, keeping disjoint outside pieces.
   // Intersections interpolate roof height, so the top follows the roof slope.
-  function subtract(subject,triangle){
-    let inside=subject;const outside=[],sign=Math.sign(area(triangle));
-    if(!sign)return [subject];
-    for(let i=0;i<3&&inside.length>=3;i++){
-      const a=triangle[i],b=triangle[(i+1)%3],len=Math.hypot(b.x-a.x,b.y-a.y),yes=[],no=[];
-      for(let j=0;j<inside.length;j++){
-        const p=inside[j],q=inside[(j+1)%inside.length];
-        const dp=sign*((b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x))/len,dq=sign*((b.x-a.x)*(q.y-a.y)-(b.y-a.y)*(q.x-a.x))/len;
-        const pin=dp>=-1e-6,qin=dq>=-1e-6;(pin?yes:no).push(p);
-        if(pin!==qin){const t=dp/(dp-dq),v={x:p.x+t*(q.x-p.x),y:p.y+t*(q.y-p.y),z:p.z+t*(q.z-p.z)};yes.push(v);no.push(v);}
-      }
-      const part=clean(no);if(part.length>=3&&Math.abs(area(part))>1)outside.push(part);inside=clean(yes);
-    }
-    return outside;
-  }
+  const subtract=idfMeshSubtractTriangle;
   const prisms=[],seen=new Set();
   for(const roof of roofs)for(const tri of idfMeshEarClip3(roof)){
     let p=tri.map(i=>roof[i]);const id=p.map(v=>[v.x,v.y,v.z].map(n=>Math.round(n*1000)).join(',')).sort().join(';');if(seen.has(id))continue;seen.add(id);
@@ -644,6 +692,7 @@ function idfMeshBuildFillPrisms(){
   const zFillBase=zFound!=null ? zFound : zFloor1;
   const eaves=idfMeshBuildEavePrisms(roofs,zFillBase);
   prisms.push(...eaves);
+  if(zTop>0&&zFillBase!=null)prisms.push(...idfMeshBuildOutdoorPrisms(zFillBase,zTop));
   const excluded=idfMeshBuildBoundaryExclusionPrisms(zTop);
   prisms.push(...excluded);
   if(zFillBase!=null){
@@ -665,6 +714,7 @@ function idfMeshBuildFillPrisms(){
     zFound:zFound,
     zFloor1:zFloor1,
     eavePrisms:simplified.prisms.filter(p=>p.fillKind==='eave').length,
+    outdoorNotchPrisms:simplified.prisms.filter(p=>p.fillKind==='outdoor-notch').length,
     boundaryExclusionPrisms:simplified.prisms.filter(p=>p.fillKind==='attic-boundary'||p.fillKind==='outdoor-room').length,
     simplification:{beforeObjects:simplified.beforeObjects,afterObjects:simplified.afterObjects,beforeFaces:simplified.beforeFaces,afterFaces:simplified.afterFaces,merged:simplified.merged},
     prisms:simplified.prisms
@@ -1891,7 +1941,7 @@ function exportIdfMesh(){
     const bits=[];
     if(fill.prismCount){
       const zM = (fill.zTop/1000).toFixed(3);
-      bits.push('外形埋メ '+fill.prismCount+' 個（屋根は棟高さ '+zM+' m まで、軒下・2F持ち出し下は基礎底まで。床下は埋めません）');
+      bits.push('外形埋メ '+fill.prismCount+' 個（屋根は棟高さ '+zM+' m まで、軒下・2F持ち出し下は基礎底まで、屋根のない入隅などの屋外は基礎底から棟高さまで。床下は埋めません）');
       if(fill.simplification?.merged)bits.push('接続する埋めを結合して '+fill.simplification.beforeObjects+' 個から '+fill.prismCount+' 個へ整理');
       if(fill.boundaryExclusionPrisms)bits.push('うち小屋裏温度を指定した天井の上側・屋外区画 '+fill.boundaryExclusionPrisms+' 個は室内CFDの空気領域から除外');
     }
@@ -2005,7 +2055,7 @@ function refreshIdfMeshUi(){
   const fill = buildIdfFillExport();
   if(fill){
     const zM = (fill.zTop/1000).toFixed(3);
-    html += '<p class="small" style="margin:8px 0 0;">埋めソリッド '+fill.prismCount+' 個'+(fill.simplification?.merged?'（接続する埋めを '+fill.simplification.beforeObjects+' 個から結合）':'')+(fill.acCount?'、エアコン本体ソリッド '+fill.acCount+' 台':'')+'。屋根は同じ勾配ごとに棟高さ '+zM+' m まで、軒下・2F持ち出し下は基礎底まで。室内・開口・床下を塞がず、不要な内部面を減らして出力します。埋め色 #3d3d3d、エアコン本体 #808080。FDでは障害物ソリッドとして取り込みます。</p>';
+    html += '<p class="small" style="margin:8px 0 0;">埋めソリッド '+fill.prismCount+' 個'+(fill.simplification?.merged?'（接続する埋めを '+fill.simplification.beforeObjects+' 個から結合）':'')+(fill.acCount?'、エアコン本体ソリッド '+fill.acCount+' 台':'')+'。屋根は棟高さ '+zM+' m まで、軒下・2F持ち出し下は基礎底まで、屋根のない入隅などの屋外は基礎底から棟高さまで。室内・開口・床下を塞がず、不要な内部面を減らして出力します。埋め色 #3d3d3d、エアコン本体 #808080。FDでは障害物ソリッドとして取り込みます。</p>';
   }
   const preview = buildIdfMeshExport();
   if(preview && preview.skippedAttic){
