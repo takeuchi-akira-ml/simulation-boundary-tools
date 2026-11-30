@@ -92,7 +92,9 @@ function atFddBakeHead(head, anchor, item, shift, flow, temp, parentMove){
   if (!parentMove && Number(item.angle)) {
     out = out.replace(/<matrix type="rotate">[^<]*<\/matrix>/, '<matrix type="rotate">' + atFddFormatMatrix(atFddYawRotate(item.angle, matrices.rotate)) + '</matrix>');
   }
-  if (name === '吹出口' || name === '吸込口') out = atFddSetValue(out, 'OUTLETAMOUNT', atFddNum(flow));
+  // 流量の項目名は、吹出口が OUTLETAMOUNT、吸込口が INLETAMOUNT。
+  if (name === '吹出口') out = atFddSetValue(out, 'OUTLETAMOUNT', atFddNum(flow));
+  if (name === '吸込口') out = atFddSetValue(out, 'INLETAMOUNT', atFddNum(flow));
   if (name === '吹出口'){
     out = atFddSetValue(out, 'TEMP', atFddNum(temp));
     out = atFddSetValue(out, 'HUMIDITY', atFddNum(95));
@@ -102,13 +104,16 @@ function atFddBakeHead(head, anchor, item, shift, flow, temp, parentMove){
   return out;
 }
 
+// A missing field must stop the export: returning the block unchanged would
+// silently leave the library unit's own flow or temperature in the FDD.
 function atFddSetValue(block, tag, text){
+  const missing = () => new Error('エアコンFDDに設定項目 ' + tag + ' がありません。書き出しを止めました。');
   const mark = '<cntag>' + tag + '</cntag>';
   const i = block.indexOf(mark);
-  if (i < 0) return block;
+  if (i < 0) throw missing();
   const v = block.indexOf('<value>', i);
   const e = block.indexOf('</value>', v);
-  if (v < 0 || e < 0) return block;
+  if (v < 0 || e < 0) throw missing();
   return block.slice(0, v + 7) + text + block.slice(e);
 }
 
