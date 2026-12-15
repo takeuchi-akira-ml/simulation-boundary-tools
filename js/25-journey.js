@@ -21,7 +21,8 @@
   function steps(){return coupled()?(epOnly?pipeDefs.slice(0,4):pipeDefs):defs.filter(s=>appMode!=='manual'||!['data','rooms'].includes(s.key));}
   // The start page chooses the analysis, then an input method valid for it; the legacy flow and mode controls stay hidden and do the switching.
   const analysisDefs=[['ep','EnergyPlusのみ','IDFを作る'],['epfd','EnergyPlus → FlowDesigner','EnergyPlusの結果からCFDの条件を作る'],['fd','FlowDesignerのみ','CFDの条件を作る']];
-  const inputDefs=[['manual','手動入力','資料の数値を手で入れる'],['architrend','アーキトレンドから','3DS・CSV/Excel・PDF'],['energyplus','EnergyPlusから','計算済みのIDF・SQL'],['rhino','Rhinoから','部屋形状を書き出したJSON']];
+  // Manual input only serves FlowDesigner-only work, so it sits last.
+  const inputDefs=[['architrend','アーキトレンドから','3DS・CSV/Excel・PDF'],['energyplus','EnergyPlusから','計算済みのIDF・SQL'],['rhino','Rhinoから','部屋形状を書き出したJSON'],['manual','手動入力','資料の数値を手で入れる']];
   const label=(list,key)=>(list.find(d=>d[0]===key)||[])[1]||'';
   function unavailable(a,i){if(a==='fd')return i==='rhino'?'準備中':'';if(i==='manual')return '形状がないため使えません';if(i==='energyplus')return 'FlowDesignerのみで使えます';return '';}
   function syncChoice(){if(coupled()){analysis=epOnly?'ep':'epfd';input=window.boundaryPipeline?.getState().source==='rhino'?'rhino':'architrend';}else{analysis='fd';input=appMode;}}
@@ -61,7 +62,7 @@
   const heading=document.createElement('header');heading.id='journeyHeading';heading.className='journey-heading';heading.innerHTML='<div><p id="journeyLocation"></p><h1 id="journeyTitle" tabindex="-1"></h1><p id="journeyDescription"></p></div><div><span id="journeyRequired" role="status"></span><button type="button" data-journey-go="overview">作業一覧を開く</button></div>';main.prepend(heading);
   const footer=document.createElement('footer');footer.id='journeyFooter';footer.className='journey-footer';footer.innerHTML='<nav class="journey-dock-actions" aria-label="前後の工程へ移動"><button type="button" id="journeyBack">← 戻る</button><div class="journey-dock-note"><span>入力は自動保存。反映は各設定のボタンで行います。</span><button type="button" data-journey-go="overview">作業一覧</button></div><button type="button" id="journeyNext" class="journey-primary"></button></nav>';main.append(footer);
   const context=document.createElement('button');context.type='button';context.className='journey-context';context.dataset.journeyGo='welcome';context.textContent='入力方法を確認・変更';document.querySelector('.header-utils').prepend(context);
-  const compact=document.createElement('span');compact.id='journeyCompactCurrent';document.querySelector('.header-name').append(compact);document.querySelector('.header-name').href='#journey-welcome';document.querySelector('.header-name').setAttribute('aria-label','CFD Boundary Tool — 入力方法へ');
+  const compact=document.createElement('span');compact.id='journeyCompactCurrent';document.querySelector('.header-name').append(compact);document.querySelector('.header-name').href='#journey-welcome';document.querySelector('.header-name').setAttribute('aria-label','Simulation boundary tool — 入力方法へ');
   // Retain the legacy status nodes: calculators still update them; visible progress is derived below.
   const legacy=document.createElement('div');legacy.hidden=true;legacy.id='journeyLegacyStatus';$('sidenav').querySelectorAll('[id]').forEach(el=>legacy.append(el));main.append(legacy);
   const stepNav=$('sidenav');stepNav.classList.add('journey-step-nav');stepNav.setAttribute('aria-label','解析の工程');main.before(stepNav);

@@ -59,10 +59,10 @@
       // Move its windows first, then remove only the explicit outdoor card.
       if(typeof atSyncMeshWindowsToRooms==='function')atSyncMeshWindowsToRooms();
       if(typeof atRoomIsOutdoor==='function'){
-        (atMesh.rooms||[]).filter(atRoomIsOutdoor).forEach(room=>atRoomCard(room.key)?.remove());
-        atAssignableRooms=(atMesh.rooms||[]).filter(room=>!atRoomIsOutdoor(room)&&(room.keep||room.habitable)).map(room=>({...room}));
+        (atMesh?.rooms||[]).filter(atRoomIsOutdoor).forEach(room=>atRoomCard(room.key)?.remove());
+        atAssignableRooms=(atMesh?.rooms||[]).filter(room=>!atRoomIsOutdoor(room)&&(room.keep||room.habitable)).map(room=>({...room}));
       }
-      if(typeof atBuildGainVolumes==='function')atMesh.gainVolumes=atBuildGainVolumes(atMesh);
+      if(typeof atBuildGainVolumes==='function'&&atMesh)atMesh.gainVolumes=atBuildGainVolumes(atMesh);
       window.boundaryThermalRender?.();
       const thermalRestored=runtime.thermal?window.boundaryThermalRestore?.(runtime.thermal):true;
       if(atLastParse)renderArchitrendReview(atLastParse,atLastParse.applied!==false);

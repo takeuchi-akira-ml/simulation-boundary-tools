@@ -6,7 +6,7 @@
   if(!header||!brand||!utilities||!actions||!current||!status||!save)return;
   const mark=document.createElement('img');mark.className='header-brand-mark';mark.src='assets/brand/flow-mark.svg';mark.alt='';mark.width=48;mark.height=44;
   const copy=document.createElement('span');copy.className='header-brand-copy';
-  const title=document.createElement('span');title.className='header-brand-title';title.textContent='CFD Boundary Tool';copy.append(title,current);brand.prepend(mark,copy);
+  const title=document.createElement('span');title.className='header-brand-title';title.textContent='Simulation boundary tool';copy.append(title,current);brand.prepend(mark,copy);
   const group=document.createElement('div');group.className='header-save-group';save.classList.add('header-save-main');
   const toggle=document.createElement('button');toggle.id='headerToolsToggle';toggle.type='button';toggle.hidden=true;toggle.setAttribute('aria-label','入力方法・バックアップ・読み込みなどの操作');toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-controls','headerTools');
   toggle.innerHTML='<span>データ</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>';
