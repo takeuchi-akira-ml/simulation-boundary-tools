@@ -64,6 +64,8 @@
     <section class="pipe-section" id="pipeTime"><h2>05 CFDで見る時刻</h2><div class="pipe-row"><label>対象室<select id="pipeTargetRoom"><option value="">建物全体</option></select></label><button type="button" id="pipeCoolPeak">冷房ピーク</button><button type="button" id="pipeHeatPeak">暖房ピーク</button><label>任意日時<select id="pipeTimeSelect"></select></label></div><p class="pipe-note">Hourly（1時間平均）の時刻帯終了時刻です。24時は当日の23〜24時を示します。</p><div id="pipeResults" class="pipe-scroll"></div></section>
     <section class="pipe-section" id="pipeExport"><h2>06 CFD用出力</h2><div class="pipe-output"><p>外皮・外部窓はEPの表面温度。内壁・室間床・天井は材質と厚みで伝熱を計算します。</p><p class="pipe-note">内壁の表面温度は固定せず、両室に共通する壁は1枚にまとめます。内壁に吸収される日射・正味放射熱は材料の発熱として渡すため、CFDの日射・輻射解析はOFFにしてください。</p><div id="pipeFlows" class="pipe-scroll"></div><p class="pipe-note">風量はm³/h。吹出温度の参考値は室温と顕熱負荷から算定します。位置・向き・流量・温度はFlowDesignerで設定してください。</p><div class="pipe-row"><label>FlowDesigner 色対応CSV（再出力時）<input id="pipeCategory" type="file" accept=".csv"></label><button type="button" class="primary" id="pipeDownload" disabled>CFDモデル・条件を出力</button><button type="button" id="pipeResultDownload" disabled>EP結果JSON</button></div><p id="pipeExportStatus" class="pipe-note" role="status"></p></div></section>`;
   $('main').prepend(host);
+  // The service notice matters only where IDF is saved; quitting the service is a whole-tool action, so it lives in the header's data menu.
+  $('pipeRun').prepend($('pipeService'));document.querySelector('.header-utils')?.append($('pipeShutdown'));
   // Older saved models already carry the user's explicit confirmation of all current values.
   if(state.model?.settings?.reviewed&&!state.model.setupReview)confirmAllBoundarySetupFields(state.model);
   const setupGuide=createBoundarySetupGuide($('pipeSetup'),{
@@ -116,6 +118,7 @@
   function changed(){state.weatherChanged=!!state.weatherChanged; persist(); $('pipeDownload').disabled=true; $('pipeValidation').textContent='変更あり・再検証が必要です'; $('pipeValidation').classList.remove('pipe-ok'); if(state.job)status('条件を変更しました。IDFを再作成して手動で再計算してください'); updateButtons();}
   let busy=false;
   function updateButtons(){
+    $('pipeService').hidden=!!token;$('pipeShutdown').hidden=!(token||serviceToken);
     $('pipeStart').disabled=!token||!state.model||busy;
     $('pipeArtifacts').disabled=!state.job||!token||busy;
     $('pipeSql').disabled=!token||state.job?.mode!=='manual'||stale()||busy||!$('pipeSqlConfirmed').checked;
@@ -322,7 +325,7 @@
     await serviceReady;
     if(!token){
       syncAtModel(true);
-      inputStatus('部屋候補を表示しました。02で形を確認できます。隣接面の処理・検証・IDF保存には BoundaryTool.vbs から起動してください。直接開いた画面の設定は「建物JSONを書き出す」で保存し、起動後に読み込めます。',true);
+      inputStatus('部屋候補を作りました。次の「部屋・形状確認」で形を確かめてください。');
       return;
     }
     const paired=await api('/api/pair',{model:state.model});state.model=paired.model;
@@ -361,6 +364,8 @@
   $('pipeSample').onclick=handle(async()=>{const r=await fetch('samples/single-room.json');hydrate(await r.json());});
   $('pipeSyncAt').onclick=handle(()=>syncAtModel());
   window.addEventListener('architrend-data-ready',()=>{try{syncAtModel();}catch(e){inputStatus('資料の反映を確認してください: '+e.message,true);}});
+  // Room candidates are built as soon as a new model is read (not on a restored session, which keeps its own edited model).
+  window.addEventListener('architrend-model-ready',event=>{if(event.detail?.restored||state.workflow!=='coupled'||state.source!=='architrend')return;setTimeout(()=>buildAt().catch(e=>inputStatus(e.message,true)),0);});
   function invalidateArchitrendSource(){
     if(state.source!=='architrend'&&state.model?.source!=='architrend')return;
     state.architrendSources=null;state.job=null;state.runSignature='';result=null;categoryCsv='';
@@ -446,6 +451,6 @@
   importJSON=async function(input){try{const f=input.files[0];if(!f)return;const s=JSON.parse(await f.text());if(s.mode&&s.mode!==appMode)selectMode(s.mode);applyState(s);runAll();if(s.pipeline){state=Object.assign({version:1,flows:{}},clone(s.pipeline));result=null;if(!s.resume)restoreAtSources();setWorkflow(state.workflow||'cfd');render();if(token&&state.job)await poll();}}catch(e){alert('JSONの読み込みに失敗しました: '+e.message);}finally{input.value='';}};
   resetAll=function(){if(!confirm('現在の入力とEP連携の保存状態をリセットしますか？'))return;window.boundarySessionClear?.();localStorage.removeItem(KEY);['cfdBoundaryToolState_v2',STORE_KEY].forEach(key=>['','_manual','_architrend','_energyplus'].forEach(suffix=>localStorage.removeItem(key+suffix)));location.reload();};
   restoreAtSources();setWorkflow(state.workflow);render();
-  const serviceReady=api('/api/health').then(data=>{if(data.workflow==='architrend-static'){serviceToken=data.token;token='';$('pipeService').textContent='ARCHITREND → FD は利用できます。EP用の検証・IDF保存サービスはこの起動では利用できません。';updateButtons();return;}token=data.token;serviceToken=data.token;defaults=data.defaults;$('pipeService').textContent='入力作成サービス接続済み / EnergyPlus 24.2用IDF / SQLは手動作成';if(state.model)render();else updateButtons();if(state.job&&token)return poll();}).catch(()=>{$('pipeService').textContent='部屋候補の表示・条件編集はこの画面で利用できます。検証・IDF保存は BoundaryTool.vbs から起動してください（CMD不要）。';updateButtons();});
+  const serviceReady=api('/api/health').then(data=>{if(data.workflow==='architrend-static'){serviceToken=data.token;token='';$('pipeService').textContent='この起動では、IDF保存・SQL取込は使えません。BoundaryTool.vbs から起動してください（CMD不要）。';updateButtons();return;}token=data.token;serviceToken=data.token;defaults=data.defaults;$('pipeService').textContent='入力作成サービス接続済み / EnergyPlus 24.2用IDF / SQLは手動作成';if(state.model)render();else updateButtons();if(state.job&&token)return poll();}).catch(()=>{$('pipeService').textContent='IDF保存・SQL取込は、BoundaryTool.vbs から起動したときだけ使えます（CMD不要）。';updateButtons();});
   window.boundaryPipeline={getState:()=>clone(state),setWorkflow,hydrate,validate,buildAt,stale,render,syncAtModel};
 })();

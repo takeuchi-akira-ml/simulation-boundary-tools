@@ -4,10 +4,10 @@
   const $=id=>document.getElementById(id),main=$('main'),panels=new Map(),positions={};
   let current='welcome',last='weather',thermal='wall',fd='model',restoring=false,queued=false,signature='',navigation=0,navigating=false,navPosition='',epOnly=false,savedAt=0,analysis='fd',input='manual',choiceSignature='';
   const savedModes=new Set();
-  const icons={data:'M4 5h6l2 3h8v12H4z M8 12h8 M8 16h5',rooms:'M3 10l9-7 9 7 M5 9v12h14V9 M10 21v-7h4v7',weather:'M12 3v2 M3 12h2 M19 12h2 M5 5l2 2 M17 7l2-2 M8 12a4 4 0 118 0 M5 19h14 M7 16h10',thermal:'M4 4h16v16H4z M8 4v16 M12 4v16 M16 4v16',gains:'M9 18h6 M10 21h4 M8 13a6 6 0 118 0l-1 3H9z',ac:'M3 4h18v9H3z M6 9h12 M7 16v4 M12 16v5 M17 16v4',fd:'M3 5h18v13H3z M8 22h8 M12 18v4 M8 9l4 4 4-4',solver:'M8 5h13 M3 5h1 M8 12h13 M3 12h1 M8 19h13 M3 19h1',list:'M8 5h13 M3 5h1 M8 12h13 M3 12h1 M8 19h13 M3 19h1'};
+  const icons={welcome:'M4 6h16 M4 12h10 M4 18h6 M17 15l3 3-3 3',data:'M4 5h6l2 3h8v12H4z M8 12h8 M8 16h5',rooms:'M3 10l9-7 9 7 M5 9v12h14V9 M10 21v-7h4v7',weather:'M12 3v2 M3 12h2 M19 12h2 M5 5l2 2 M17 7l2-2 M8 12a4 4 0 118 0 M5 19h14 M7 16h10',thermal:'M4 4h16v16H4z M8 4v16 M12 4v16 M16 4v16',gains:'M9 18h6 M10 21h4 M8 13a6 6 0 118 0l-1 3H9z',ac:'M3 4h18v9H3z M6 9h12 M7 16v4 M12 16v5 M17 16v4',fd:'M3 5h18v13H3z M8 22h8 M12 18v4 M8 9l4 4 4-4',solver:'M8 5h13 M3 5h1 M8 12h13 M3 12h1 M8 19h13 M3 19h1',list:'M8 5h13 M3 5h1 M8 12h13 M3 12h1 M8 19h13 M3 19h1'};
   const icon=key=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(icons[key]||icons.data)+'"/></svg>';
   const defs=[
-    ['data','データ読込','同じ物件の資料を選び、読込結果を確認して反映しましょう。'],
+    ['data','データ読込','同じ物件のファイルを選びます。順番は自由です。'],
     ['rooms','部屋・形状確認','部屋名・階・窓の位置と、階段・吹き抜けを確認しましょう。'],
     ['weather','日時・気象','いつ・どこで、何℃の室内を調べるかを決めます。'],
     ['thermal','断熱性能','取得済みの性能を使い、足りない部位だけ設定しましょう。'],
@@ -16,7 +16,7 @@
     ['fd','FD受渡し','モデルと条件CSVを、順番にFlowDesignerへ渡しましょう。'],
     ['solver','解析設定・実行','FlowDesigner側で条件を確認し、解析を開始します。']
   ].map(([key,title,description])=>({key,title,description}));
-  const pipeDefs=[['pipeInput','データ読込'],['pipeReview','部屋・形状確認'],['pipeThermal','解析条件'],['pipeRun','IDF保存・SQL取込'],['pipeTime','時刻選択'],['pipeExport','FD用出力']].map(([key,title])=>({key,title,description:'EP → CFD の設定を進めます。入力した条件は各操作で保存・反映してください。'}));
+  const pipeDefs=[['pipeInput','データ読込','同じ物件のファイルを選びます。順番は自由です。'],['pipeReview','部屋・形状確認','部屋と面の形を確かめます。'],['pipeThermal','解析条件','断熱・設定温度などの計算条件を決めます。'],['pipeRun','IDF保存・SQL取込','IDFを保存し、EnergyPlusで計算したSQLを読み込みます。'],['pipeTime','時刻選択','CFDで使う時刻を選びます。'],['pipeExport','FD用出力','FlowDesigner用のファイルを書き出します。']].map(([key,title,description])=>({key,title,description}));
   const coupled=()=>document.body.classList.contains('pipeline-mode');
   function steps(){return coupled()?(epOnly?pipeDefs.slice(0,4):pipeDefs):defs.filter(s=>appMode!=='manual'||!['data','rooms'].includes(s.key));}
   // The start page chooses the analysis, then an input method valid for it; the legacy flow and mode controls stay hidden and do the switching.
@@ -24,7 +24,7 @@
   // Manual input only serves FlowDesigner-only work, so it sits last.
   const inputDefs=[['architrend','アーキトレンドから','3DS・CSV/Excel・PDF'],['energyplus','EnergyPlusから','計算済みのIDF・SQL'],['rhino','Rhinoから','部屋形状を書き出したJSON'],['manual','手動入力','資料の数値を手で入れる']];
   const label=(list,key)=>(list.find(d=>d[0]===key)||[])[1]||'';
-  function unavailable(a,i){if(a==='fd')return i==='rhino'?'準備中':'';if(i==='manual')return '形状がないため使えません';if(i==='energyplus')return 'FlowDesignerのみで使えます';return '';}
+  function unavailable(a,i){if(a==='fd')return i==='rhino'?'準備中':'';if(i==='manual')return 'FlowDesignerのみで使えます';if(i==='energyplus')return 'FlowDesignerのみで使えます';return '';}
   function syncChoice(){if(coupled()){analysis=epOnly?'ep':'epfd';input=window.boundaryPipeline?.getState().source==='rhino'?'rhino':'architrend';}else{analysis='fd';input=appMode;}}
   function renderChoices(){
     const card=(kind,[key,title,sub],checked,reason)=>'<button type="button" class="journey-choice" role="radio" data-journey-'+kind+'="'+key+'" aria-checked="'+checked+'"'+(reason?' aria-disabled="true"':'')+'><b>'+title+'</b><small>'+(reason||sub)+'</small></button>';
@@ -32,8 +32,10 @@
     if(top+bottom===choiceSignature)return;choiceSignature=top+bottom;$('journeyAnalysisChoices').innerHTML=top;$('journeyInputChoices').innerHTML=bottom;
   }
   function applyChoice(){
-    if(analysis==='fd'){if(coupled())$('flowCfd').click();const tab=$('modeTabs').querySelector('[data-mode="'+input+'"]');if(tab&&appMode!==input)tab.click();}
-    else{epOnly=analysis==='ep';(input==='rhino'?$('pipeSourceRhino'):$('pipeSourceAt')).click();}
+    // Leaving EP → FD reopens the start page, which re-reads the choice from the old state; keep what was picked.
+    const pickedAnalysis=analysis,pickedInput=input;
+    if(pickedAnalysis==='fd'){if(coupled())$('flowCfd').click();analysis=pickedAnalysis;input=pickedInput;const tab=$('modeTabs').querySelector('[data-mode="'+pickedInput+'"]');if(tab&&appMode!==pickedInput)tab.click();}
+    else{epOnly=pickedAnalysis==='ep';(pickedInput==='rhino'?$('pipeSourceRhino'):$('pipeSourceAt')).click();}
     open(steps()[0].key);
   }
   function section(key){const el=document.createElement('section');el.id='journey-'+key;el.className='journey-screen';el.dataset.journeyScreen=key;el.hidden=true;panels.set(key,el);return el;}
@@ -196,7 +198,9 @@
     const status=window.boundaryRequiredReport?.()||{issues:[],checks:[]},snapshot=appMode==='architrend'?window.boundaryWorkflowSnapshot?.():null,remaining=snapshot?snapshot.required:(status.issues||[]).filter(i=>i.blocking).length,tasks=snapshot?.tasks||[],pipe=coupled()?window.boundaryPipeline?.getState():null;
     $('journeyRequired').textContent=coupled()?'EP → CFD の工程':remaining?'必須の残り '+remaining+(snapshot?' 作業':' 項目'):status.active?'必須入力は設定済み':'条件に応じて必須項目を表示';
     const states=new Map(list.map(s=>[s.key,reportFor(s.key,status,tasks,pipe)]));
-    const html='<ol>'+list.map((s,i)=>{const state=states.get(s.key);return '<li><button type="button" data-journey-go="'+s.key+'" data-step-state="'+state.state+'"'+(current===s.key?' aria-current="step"':'')+'>'+icon(s.key)+'<span><b>'+(i+1)+'. '+s.title+'</b><small data-journey-state="'+state.state+'">'+state.label+'</small></span></button></li>';}).join('')+'</ol>';
+    // Step 0 returns to the start page, where the analysis and input method are chosen.
+    const choice=(coupled()?(epOnly?'EnergyPlusのみ':'EP → FD'):'FDのみ')+'・'+(coupled()?(pipe?.source==='rhino'?'Rhino':'アーキトレンド'):label(inputDefs,appMode).replace(/から$/,''));
+    const html='<ol><li><button type="button" data-journey-go="welcome" data-step-state="ready" class="journey-step-zero">'+icon('welcome')+'<span><b>0. 解析を選ぶ</b><small>'+choice+'</small></span></button></li>'+list.map((s,i)=>{const state=states.get(s.key);return '<li><button type="button" data-journey-go="'+s.key+'" data-step-state="'+state.state+'"'+(current===s.key?' aria-current="step"':'')+'>'+icon(s.key)+'<span><b>'+(i+1)+'. '+s.title+'</b><small data-journey-state="'+state.state+'">'+state.label+'</small></span></button></li>';}).join('')+'</ol>';
     if(signature!==html){const active=stepNav.contains(document.activeElement)?document.activeElement?.dataset.journeyGo:null,left=stepNav.scrollLeft,top=stepNav.scrollTop;stepNav.innerHTML=html;signature=html;stepNav.scrollLeft=left;stepNav.scrollTop=top;if(active)stepNav.querySelector('[data-journey-go="'+active+'"]')?.focus({preventScroll:true});}
     const positionKey=(coupled()?'pipeline':appMode)+':'+current;
     if(navPosition!==positionKey){navPosition=positionKey;requestAnimationFrame(()=>{measureDock();revealStep(stepNav.querySelector('[aria-current="step"]'),true);});}

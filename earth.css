@@ -287,3 +287,33 @@ body.journey-mode .nav-toggle span{background:var(--earth-ink);}
 .journey-mode .journey-secondary{background:var(--earth-paper);border:1px solid var(--earth-control);color:var(--earth-ink);border-radius:8px;min-height:48px;padding:12px 24px;font-size:16px;font-weight:500;cursor:pointer;}
 .journey-mode .journey-secondary:hover{background:#f6f1ea;}
 @media (max-width:760px){.journey-choice-grid.is-3,.journey-choice-grid.is-4{grid-template-columns:repeat(2,minmax(0,1fr));}.journey-resume{flex-direction:column;align-items:flex-start;}}
+
+/* Data load: one row per file (name and need, what it gives, picker and state). */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}
+body.journey-mode .at-file-list{border:1px solid var(--earth-line);border-radius:10px;background:var(--earth-paper);margin:0 0 14px;}
+body.journey-mode .at-file-row{display:grid;grid-template-columns:minmax(180px,1.1fr) minmax(0,1.4fr) minmax(260px,1.3fr);gap:6px 16px;align-items:center;padding:14px 16px;margin:0;border:0;border-bottom:1px solid var(--earth-line);border-radius:0;background:transparent;box-shadow:none;}
+body.journey-mode .at-file-row:last-child{border-bottom:0;}
+body.journey-mode .at-file-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+body.journey-mode .at-file-name label{margin:0;font-size:15px;font-weight:500;color:var(--earth-ink);}
+body.journey-mode .at-file-badge{font-size:12px;line-height:1;padding:4px 7px;border-radius:6px;white-space:nowrap;}
+body.journey-mode .at-file-badge.is-required{background:var(--earth-clay-soft);color:var(--earth-clay);}
+body.journey-mode .at-file-badge.is-recommended{background:var(--earth-sage-soft);color:var(--earth-sage);}
+body.journey-mode .at-file-badge.is-optional{background:#f1ede7;color:var(--earth-muted);}
+body.journey-mode .at-file-purpose{margin:0;font-size:14px;line-height:1.6;color:var(--earth-muted);}
+body.journey-mode .at-file-pick{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;}
+body.journey-mode .at-file-pick input[type=file]{max-width:100%;}
+body.journey-mode .at-file-row .at-upload-status{font-size:13px;}
+body.journey-mode .at-file-row .at-input-requirement{display:none;}
+body.journey-mode .at-file-row .at-file-echo{grid-column:1/-1;margin:2px 0 0;font-size:13px;line-height:1.6;color:var(--earth-muted);}
+body.journey-mode .at-file-row .at-file-echo:empty{display:none;}
+body.journey-mode .at-start-more{margin:10px 0 14px;font-size:14px;color:var(--earth-muted);}
+body.journey-mode .at-start-more ul{margin:8px 0 0;padding-left:20px;line-height:1.8;}
+/* The step heading already names the screen; the legend, picture guide and flow drawing repeat it. */
+body.journey-mode[data-journey-current='data'] #fieldGuideLegend,body.journey-mode[data-journey-current='pipeInput'] #fieldGuideLegend{display:none;}
+body.journey-mode #visualGuide-data{display:none;}
+@media (max-width:900px){body.journey-mode .at-file-row{grid-template-columns:1fr;}}
+/* EP pipeline: the step heading and start page already say where you are and which model source is used. */
+body.journey-mode #pipelinePanel .pipe-hero,body.journey-mode #pipeInput>h2,body.journey-mode #pipeInput .pipe-source,body.journey-mode #pipeBuildAt{display:none;}
+body.journey-mode #pipeRun>#pipeService{margin:0 0 16px;max-width:none;}
+#pipeService[hidden],#pipeShutdown[hidden]{display:none!important;}
+body.journey-mode #pipeInput.pipe-section,body.journey-mode .at-start{padding-top:0;}

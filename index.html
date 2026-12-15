@@ -20,7 +20,7 @@
 <link rel="stylesheet" href="actions.css?v=fd42c5cf148e">
 <link rel="stylesheet" href="pipeline.css?v=7da42e4f06b6">
 <link rel="stylesheet" href="journey.css?v=8b13e574f17a">
-<link rel="stylesheet" href="earth.css?v=20261215top2">
+<link rel="stylesheet" href="earth.css?v=20261215data2">
 <link rel="stylesheet" href="header.css?v=2bb9bb6abf0e">
 <link rel="stylesheet" href="gains.css?v=4e45d76aacf0">
 <link rel="stylesheet" href="guides.css?v=db3f055a8af2">
@@ -115,31 +115,26 @@
 
 <div id="atPanel" class="box">
   <section class="at-start" aria-labelledby="atStartTitle">
-    <div class="at-start-heading"><span class="at-start-kicker">ARCHITREND → FlowDesigner</span><h3 id="atStartTitle">おうちのデータから、はじめましょう。</h3><p>まずは同じ物件のファイルを用意します。読み込む順番は自由です。</p></div>
-    <img class="at-start-flow" src="assets/architrend/workflow.svg?v=b5f9ed055953" width="1120" height="250" alt="1 データを読み込む → 2 部屋と階を確認 → 3 断熱・使い方を設定 → 4 FlowDesignerへ渡す">
-    <img class="at-start-flow-mobile" src="assets/architrend/workflow-mobile.svg?v=d8cedfb66295" width="360" height="460" alt="1 データ読込、2 部屋・階の確認、3 断熱・使い方の設定、4 FDへ渡す、の順に進みます。">
-    <p class="at-input-instruction">赤茶色の「ファイルの選択」から資料を選びます。窓の枚数・部屋数・断熱性能などは自動で取得し、下に結果を表示します。</p>
-    <div class="at-upload-grid">
-      <section class="at-upload-card" data-at-upload="at3dsInput">
-        <div class="at-upload-top"><span class="at-file-kind">3DS</span><span class="at-upload-status" id="at3dsStatus" role="status">まだ選んでいません</span></div>
-        <label for="at3dsInput">① 家の3Dモデル</label><p>床・壁・窓の形を読み込みます。<br>ARCHITRENDから出力した3DSを選びます。</p>
+    <h3 id="atStartTitle" class="sr-only">読み込むファイル</h3>
+    <div class="at-file-list">
+      <section class="at-upload-card at-file-row" data-at-upload="at3dsInput">
+        <div class="at-file-name"><label for="at3dsInput">3Dモデル（3DS）</label><span class="at-file-badge is-required">必須</span></div>
+        <p class="at-file-purpose">床・壁・窓の形</p>
+        <div class="at-file-pick"><input type="file" id="at3dsInput" accept=".3ds,.3DS" aria-describedby="at3dsRequirement at3dsHint"><span class="at-upload-status" id="at3dsStatus" role="status">まだ選んでいません</span></div>
         <p class="at-input-requirement" id="at3dsRequirement">選択が必要：FDへ渡す家の3Dモデル</p>
-        <input type="file" id="at3dsInput" accept=".3ds,.3DS" aria-describedby="at3dsRequirement at3dsHint">
-        <small id="at3dsHint">床・内壁・天井を含めて出力してください。</small><p class="small" id="at3dsFileEcho"></p>
+        <p class="small at-file-echo" id="at3dsFileEcho"></p>
       </section>
-      <section class="at-upload-card" data-at-upload="atCsvInput">
-        <div class="at-upload-top"><span class="at-file-kind">CSV・Excel</span><span class="at-upload-status" id="atCsvStatus" role="status">まだ選んでいません</span></div>
-        <label for="atCsvInput">② 窓と断熱のデータ</label><p>窓の大きさや断熱性能を読み込みます。<br>外皮の表が入ったCSVかExcel（.xlsx）を選びます。</p>
+      <section class="at-upload-card at-file-row" data-at-upload="atCsvInput">
+        <div class="at-file-name"><label for="atCsvInput">外皮の表</label><span class="at-file-badge is-required">必須</span></div>
+        <p class="at-file-purpose">窓・断熱。CSV・Excel（なければ性能表PDF）</p>
+        <div class="at-file-pick"><input type="file" id="atCsvInput" accept="text/csv,.csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-describedby="atCsvRequirement atCsvHint"><span class="at-upload-status" id="atCsvStatus" role="status">まだ選んでいません</span></div>
         <p class="at-input-requirement" id="atCsvRequirement">資料を選択：CSV・Excel または性能表PDF</p>
-        <input type="file" id="atCsvInput" accept="text/csv,.csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-describedby="atCsvRequirement atCsvHint">
-        <small id="atCsvHint">モデルと同じ物件・同じ版を使います。ExcelはCSVへ保存し直さず、そのまま選べます。</small>
       </section>
-      <section class="at-upload-card" data-at-upload="atPdfInput">
-        <div class="at-upload-top"><span class="at-file-kind">PDF</span><span class="at-upload-status" id="atPdfStatus" role="status">追加すると便利です</span></div>
-        <label for="atPdfInput">③ 部屋名などを補うPDF一式 <span>複数選択可</span></label><p>同じ物件の性能表と平面図を、まとめて選べます。<br>今回選んだ一式に置き換え、以前のPDFは引き継ぎません。</p>
+      <section class="at-upload-card at-file-row" data-at-upload="atPdfInput">
+        <div class="at-file-name"><label for="atPdfInput">図面・性能表PDF</label><span class="at-file-badge is-optional">任意</span></div>
+        <p class="at-file-purpose">部屋名などを補う。複数選べます</p>
+        <div class="at-file-pick"><input type="file" id="atPdfInput" accept="application/pdf,.pdf" multiple aria-describedby="atPdfRequirement atPdfHint"><span class="at-upload-status" id="atPdfStatus" role="status">追加すると便利です</span></div>
         <p class="at-input-requirement" id="atPdfRequirement" data-file-requirement="optional">補足は任意：CSV・Excelがない場合は性能表PDFを選択</p>
-        <input type="file" id="atPdfInput" accept="application/pdf,.pdf" multiple aria-describedby="atPdfRequirement atPdfHint">
-        <small id="atPdfHint">平面図の部屋名を優先し、性能表の窓η・断熱性能を補います。読めない図面は理由を表示し、ほかのPDFで取得できた値を保持します。別の物件は資料一式を選び直してください。</small>
       </section>
     </div>
     <details class="at-start-options"><summary>モデルの大きさ・階数が違うとき</summary><p>普段は「自動確認」のままで進めます。表示が元のモデルと違うときに確認してください。</p><div class="at-model-options">
@@ -149,8 +144,16 @@
       <select id="at3dsStories"><option value="auto">モデルから確認</option><option value="1">1階建て</option><option value="2">2階建て</option><option value="3">3階建て</option></select>
       <details><summary>不足している2階床の高さを指定</summary><label for="at3dsUpperFloorZ">2階床のZ座標（モデルの原点から、m）</label><input id="at3dsUpperFloorZ" type="number" step="0.001" placeholder="元モデルで確認した高さ"><p class="small">屋根の高さから階数・階高を推測しません。元モデルと一致する値を指定してください。</p></details>
     </div></details>
-    <div class="at-start-next"><div><b>次にすること</b><p id="atStartNext" role="status">3DモデルとCSV・Excelを選ぶところから始めましょう。</p></div></div>
-    <p class="at-start-note">形状・入力・割当はこのブラウザに保存され、再開時に復元します。「バックアップ保存」では形状を含むJSONを保存できます。</p>
+    <details class="at-start-more"><summary>詳しく</summary>
+      <ul>
+        <li id="at3dsHint">3DSは、床・内壁・天井を含めてARCHITRENDから出力してください。</li>
+        <li id="atCsvHint">外皮の表は、モデルと同じ物件・同じ版を使います。ExcelはCSVへ保存し直さず、そのまま選べます。</li>
+        <li id="atPdfHint">PDFは、同じ物件の性能表と平面図をまとめて選べます。選び直すと、以前のPDFは引き継がず今回の一式に置き換えます。平面図の部屋名を優先し、性能表の窓η・断熱性能を補います。読めない図面は理由を表示し、ほかのPDFで取得できた値を保持します。</li>
+        <li>窓の枚数・部屋数・断熱性能などは自動で取得し、下に結果を表示します。読み込む順番は自由です。</li>
+        <li>形状・入力・割当はこのブラウザに保存され、再開時に復元します。「バックアップ保存」では形状を含むJSONを保存できます。</li>
+      </ul>
+    </details>
+    <p id="atStartNext" role="status" hidden></p>
   </section>
   <div id="atSummary" style="margin-top:12px;"></div>
   <div id="atPdfRoomSource" hidden></div>
@@ -162,28 +165,34 @@
 </div>
 
 <div id="epPanel" class="box">
-  <h3 style="margin-top:0;">EnergyPlus IDF / SQL / EPW</h3>
-  <p class="small" style="margin-top:0;">部屋別モデルの IDF を主入力にします。床下・小屋裏ゾーンは除外し、居室の外壁面積・熱貫流・窓U・UA・外皮面積と、People の最大在室人数を入れます。SQL (<code>eplusout.sql</code>) は任意・推奨で、冷房ピークの日付と時刻に加え、Hourly の面日射があれば Grasshopper と同じ SAT/ETD と窓の透過日射を使います。EPW は SQL に外気温が無いときの控えです。換気回数は 0.5 回/h、床・基礎Uと人体・機器の原単位は初期値が入っています。</p>
-  <div class="row2" style="max-width:760px; align-items:end;">
-    <div>
-      <label>EnergyPlus IDF <span class="tag-at">必須・主入力</span></label>
-      <input type="file" id="epIdfInput" accept=".idf,.IDF,text/plain">
-      <p class="small" id="epIdfFileEcho" style="margin:6px 0 0;"></p>
-    </div>
-    <div>
-      <label>eplusout.sql <span class="small">任意・推奨</span></label>
-      <input type="file" id="epSqlInput" accept=".sql,.sqlite,.db,.sqlite3">
-      <p class="small" id="epSqlFileEcho" style="margin:6px 0 0;"></p>
-    </div>
+  <div class="at-file-list">
+    <section class="at-file-row">
+      <div class="at-file-name"><label for="epIdfInput">EnergyPlus IDF</label><span class="at-file-badge is-required">必須</span></div>
+      <p class="at-file-purpose">部屋別モデル。外皮・UA・在室人数を取る</p>
+      <div class="at-file-pick"><input type="file" id="epIdfInput" accept=".idf,.IDF,text/plain"></div>
+      <p class="small at-file-echo" id="epIdfFileEcho"></p>
+    </section>
+    <section class="at-file-row">
+      <div class="at-file-name"><label for="epSqlInput">計算結果（eplusout.sql）</label><span class="at-file-badge is-recommended">推奨</span></div>
+      <p class="at-file-purpose">冷房ピークの日時・日射</p>
+      <div class="at-file-pick"><input type="file" id="epSqlInput" accept=".sql,.sqlite,.db,.sqlite3"></div>
+      <p class="small at-file-echo" id="epSqlFileEcho"></p>
+    </section>
+    <section class="at-file-row">
+      <div class="at-file-name"><label for="epEpwInput">気象データ（EPW）</label><span class="at-file-badge is-optional">任意</span></div>
+      <p class="at-file-purpose">SQLに外気温がないときの控え</p>
+      <div class="at-file-pick"><input type="file" id="epEpwInput" accept=".epw,.EPW"></div>
+      <p class="small at-file-echo" id="epEpwFileEcho"></p>
+    </section>
   </div>
-  <div class="row2" style="max-width:760px; align-items:end; margin-top:10px;">
-    <div>
-      <label>EPW <span class="small">任意・外気温</span></label>
-      <input type="file" id="epEpwInput" accept=".epw,.EPW">
-      <p class="small" id="epEpwFileEcho" style="margin:6px 0 0;"></p>
-    </div>
-  </div>
-  <p class="small" style="margin:9px 0 0;">SAT/ETD には SQL の面入射日射 (Hourly)、窓の有効熱取得には透過日射 (Hourly) が必要です。時系列はブラウザに保存しないので、開き直したら SQL と EPW を選び直してください。在室人数は IDF の People（最大人数）から入れ、People が無い室は 0 人です。</p>
+  <details class="at-start-more"><summary>詳しく</summary>
+    <ul>
+      <li>IDFの床下・小屋裏ゾーンは除外し、居室の外壁面積・熱貫流・窓U・UA・外皮面積と、People の最大在室人数を入れます。People が無い室は 0 人です。</li>
+      <li>SQLがあると、冷房ピークの日付と時刻を入れます。Hourly の面入射日射があれば Grasshopper と同じ SAT/ETD を、透過日射があれば窓の有効熱取得を使います。</li>
+      <li>時系列はブラウザに保存しないので、開き直したら SQL と EPW を選び直してください。</li>
+      <li>換気回数は 0.5 回/h、床・基礎Uと人体・機器の原単位は初期値が入っています。</li>
+    </ul>
+  </details>
   <div id="epSqlStatus" class="small" style="margin-top:8px;"></div>
   <div id="epSummary" style="margin-top:12px;"></div>
   <div id="epReview"></div>
@@ -1231,7 +1240,7 @@
 <script src="js/24-at-plan-floor.js?v=65a984c61b1e"></script>
 <script src="js/10-architrend.js?v=20261123a"></script>
 <script src="js/24-at-xlsx.js?v=e58e8810362b"></script>
-<script src="js/12-energyplus.js?v=79ebe9ef243b"></script>
+<script src="js/12-energyplus.js?v=20261215data"></script>
 <script src="js/13-ssl-export.js?v=20261124d"></script>
 <script src="js/14-idf-mesh.js?v=20261124b"></script>
 <script src="js/16-at-3ds.js?v=6237ab8872bf"></script>
@@ -1259,7 +1268,7 @@
 <script src="js/23-setup-tasks.js?v=242a4689fca3"></script>
 <script src="js/23-setup-progress.js?v=2f27e5e0c006"></script>
 <script src="js/23-setup-guide.js?v=e08f3a6313ac"></script>
-<script src="js/23-pipeline.js?v=05509c7051d4"></script>
+<script src="js/23-pipeline.js?v=20261215data"></script>
 <script src="js/24-at-attic-model.js?v=bb4a11d1731b"></script>
 <script src="js/24-at-attic-ui.js?v=79483b2466db"></script>
 <script src="js/24-at-thermal.js?v=8be42c036d26"></script>
@@ -1272,7 +1281,7 @@
 <script src="js/24-basic-details.js?v=6ce66abfc780"></script>
 <script src="js/24-gains-ui.js?v=1192c7542420"></script>
 <script src="js/24-visual-guides.js?v=78b82d7d1a19"></script>
-<script src="js/25-journey.js?v=20261215top2"></script>
+<script src="js/25-journey.js?v=20261215data2"></script>
 <script src="js/26-header.js?v=20261215top2"></script>
 <script src="vendor/paper-liquid-metal.js?v=77c260dc9513"></script>
 <script src="js/27-liquid-metal.js?v=b426f3be4166"></script>

@@ -1406,7 +1406,7 @@ function renderEpPanel(){
   const warnEl = document.getElementById('epWarnList');
   if(!summary) return;
     if(!epParse && !epSqlName && !epSqlPeak){
-    summary.innerHTML = '<p class="small" style="margin:0;">IDF を指定すると、床下・小屋裏を除いた居室ゾーンの外壁・窓・床の外皮面積と UA、最大在室人数を入れます。SQL を追加すると冷房ピーク時刻を入れます。</p>';
+    summary.innerHTML = ''; // What each file gives is in the file rows and their 詳しく.
     review.innerHTML = '';
     warnEl.style.display = 'none';
     warnEl.innerHTML = '';
