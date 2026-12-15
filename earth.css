@@ -262,3 +262,27 @@ body.journey-mode .nav-toggle span{background:var(--earth-ink);}
   body.journey-mode .workflow-tabs button[aria-pressed='true'] span{color:HighlightText;}
   body.journey-mode .workflow-tabs button[aria-pressed='true'] b::after{border-color:HighlightText;}
 }
+
+/* Start page: title, resume, then the analysis and an input method valid for it. */
+.journey-welcome.journey-welcome-simple{display:block;padding:28px 8px 24px;}
+.journey-welcome-simple h1{font-size:28px;margin:0 0 18px;}
+.journey-resume{display:flex;align-items:center;justify-content:space-between;gap:24px;max-width:1100px;padding:16px 20px;border:1px solid var(--earth-line);border-radius:12px;background:var(--earth-paper);}
+.journey-resume b{font-size:16px;font-weight:500;color:var(--earth-ink);}
+.journey-resume p{margin:4px 0 0;font-size:14px;line-height:1.7;}
+.journey-welcome-simple .journey-resume .journey-primary,.journey-welcome-simple .journey-resume .journey-secondary{margin:0;flex:none;}
+.journey-choice-grid{display:grid;gap:12px;}
+.journey-choice-grid.is-3{grid-template-columns:repeat(3,minmax(0,1fr));}
+.journey-choice-grid.is-4{grid-template-columns:repeat(4,minmax(0,1fr));}
+.journey-choice{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:4px;text-align:left;padding:14px 16px;min-height:84px;border:1px solid var(--earth-control);border-radius:10px;background:var(--earth-paper);color:var(--earth-ink);cursor:pointer;font:inherit;}
+.journey-choice b{font-size:16px;font-weight:500;}
+.journey-choice small{font-size:13px;line-height:1.6;color:var(--earth-muted);}
+.journey-choice:hover{background:#f6f1ea;}
+.journey-choice[aria-checked='true']{border:2px solid var(--earth-clay);background:var(--earth-clay-soft);padding:13px 15px;}
+.journey-choice[aria-checked='true'] b::before{content:'✓ ';color:var(--earth-clay);}
+.journey-choice[aria-disabled='true'],.journey-choice[aria-disabled='true']:hover{border-style:dashed;background:transparent;color:#9c8f83;cursor:not-allowed;}
+.journey-choice[aria-disabled='true'] small{color:#9c8f83;}
+.journey-start-row{display:flex;align-items:center;gap:16px;margin-top:24px;flex-wrap:wrap;}
+.journey-entry-block .journey-start-row p{margin:0;font-size:14px;}
+.journey-mode .journey-secondary{background:var(--earth-paper);border:1px solid var(--earth-control);color:var(--earth-ink);border-radius:8px;min-height:48px;padding:12px 24px;font-size:16px;font-weight:500;cursor:pointer;}
+.journey-mode .journey-secondary:hover{background:#f6f1ea;}
+@media (max-width:760px){.journey-choice-grid.is-3,.journey-choice-grid.is-4{grid-template-columns:repeat(2,minmax(0,1fr));}.journey-resume{flex-direction:column;align-items:flex-start;}}
