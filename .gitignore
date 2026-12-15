@@ -1,0 +1,16 @@
+# 工務店などからいただいたデータ・手元の確認用
+local-test/
+*.3ds
+*.pdf
+*.csv
+*.xls
+*.xlsx
+*.idf
+*.sql
+*.epw
+
+# Python・実行時の出力
+.python-deps/
+__pycache__/
+out_pipeline/
+.test-output/
